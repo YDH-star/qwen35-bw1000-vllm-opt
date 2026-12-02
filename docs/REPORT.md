@@ -1,0 +1,332 @@
+# 技术报告：Qwen3.5-27B 在海光 BW1000 上的推理部署与优化
+
+> 配套：[`PERFORMANCE.md`](PERFORMANCE.md) 为性能数据与方法，
+> [`../experiments.md`](../experiments.md) 为实验台账。
+
+---
+
+## 1. 项目概述
+
+### 1.1 目标
+
+在单张国产海光 DCU（BW1000，64 GB HBM2E）上，用 vLLM 完成 Qwen3.5-27B
+全量 BF16 权重的服务化部署，并在此基础上做推理性能优化。
+
+### 1.2 为什么选这个模型
+
+Qwen3.5-27B 不是标准 Transformer。64 层中 **48 层为 Gated DeltaNet 线性注意力**，
+其余 **16 层为门控全注意力**（每 4 层一组，3:1 混合），带 MTP 头，原生 262K 上下文。
+
+选择它的理由是它同时覆盖了国产卡上做 LLM 推理的三类难点：
+
+| 难点 | 表现 |
+|---|---|
+| 访存瓶颈 | decode 计算强度仅 1 FLOP/byte，算力几乎完全闲置 |
+| 混合架构 | 两套注意力、两套 cache（paged KV + recurrent state），框架需同时管理 |
+| 生态适配 | das 版本链严格耦合，环境本身即是一道工程题 |
+
+### 1.3 本文的组织方式
+
+先建立理论边界（§3），再推导部署参数（§4），然后记录优化实践（§5），
+最后总结排查经验（§6）。**每个结论都对应一组可复现的数据。**
+
+---
+
+## 2. 模型与硬件画像
+
+### 2.1 硬件
+
+| 项 | 值 | 对优化的含义 |
+|---|---|---|
+| 显存 | 64 GB HBM2E（实测 65520 MiB） | 27B BF16 占 50.3 GiB，单卡可装下 |
+| 带宽 | 1.6 TB/s | **decode 阶段的唯一硬约束** |
+| 算力 | FP16/BF16 480 TFLOPS | prefill 才有用 |
+| 架构 | `gfx936`，80 CU，**wavefront 64** | 写 kernel 时 warp 是 64 线程，非 NVIDIA 的 32 |
+| 功耗上限 | 1000 W | 实测空载仅 82 W，存在大量闲置预算 |
+
+### 2.2 模型（`config.json` 实测）
+
+| 项 | 值 |
+|---|---|
+| architectures | `Qwen3_5ForConditionalGeneration` |
+| num_hidden_layers | 64 |
+| hidden_size / intermediate_size | 5120 / 17408 |
+| 全注意力 | 24 Q heads / 4 KV heads（GQA），head_dim 256 |
+| 线性注意力 | 48 value heads / 16 key heads，k/v head_dim 128，conv kernel 4 |
+| full_attention_interval | 4 → 48 线性 + 16 全注意力 |
+| max_position_embeddings | 262144 |
+
+### 2.3 两个直接推论
+
+**推论一：KV cache 意外地省。**
+
+每 token 每层的 KV 量为 `2(K,V) × 4 heads × 256 dim × 2 bytes = 4 KB`，
+16 层合计 **64 KB/token**。262K 满上下文也只有 17.2 GB。
+
+对比同规模的稠密模型（通常 32~64 个 KV head），这里的 KV 压力小一个量级 ——
+因为全注意力层只有 16 层，且 KV head 只有 4 个。
+
+**推论二：线性注意力需要第二套 cache。**
+
+48 层 Gated DeltaNet 每层维护一个 recurrent state：
+`48 value heads × 128 × 128 = 786 K 元素 ≈ 1.5 MB`（BF16），48 层合计 **75 MB/序列**；
+加上 conv cache 约 3 MB。**这部分与上下文长度无关**，是"每序列固定开销"。
+
+这意味着显存曲线是"台阶形"而非标准 Transformer 的"线性上升"，
+也是它能支撑 262K 上下文的结构性原因。
+
+---
+
+## 3. Roofline：理论边界
+
+### 3.1 计算
+
+**decode 阶段**每生成一个 token，需要把全部权重读一遍：
+
+- 读：27B × 2 bytes = **54 GB**
+- 算：2 × 27B = **54 GFLOP**
+- 计算强度：`54 GFLOP / 54 GB` = **1.0 FLOP/byte**
+
+卡的能力边界：
+
+- ridge point = `480 TFLOPS / 1.6 TB/s` = **300 FLOP/byte**
+
+**计算强度比 ridge point 低 300 倍。**
+
+### 3.2 结论
+
+> decode 是彻底的访存受限。**优化只有两条路：少读字节，或把带宽用得更满。**
+> 不存在「提升算力利用率」这个选项 —— 任何朝这个方向的尝试都是浪费。
+
+由此得出单卡理论天花板：
+
+```
+1.6 TB/s ÷ 54 GB = 29.6 tok/s
+```
+
+扣除 kernel 效率损失与逐元素算子开销，**工程可达上限约 20~26 tok/s**。
+这个区间是本项目所有优化的目标参照，而不是 29.6。
+
+### 3.3 为什么不做量化
+
+4-bit 量化能把权重压到约 14 GB，带宽瓶颈直接缓解近 4 倍 —— 这是这个场景下
+最"实用"的优化。但本项目坚持 BF16 全量权重，理由是：
+
+1. 项目目标是**算子级优化**，量化会把访存瓶颈问题变简单，掩盖 kernel 层面的差距
+2. 量化自身的精度与算子适配会引入新变量，干扰性能归因
+
+这个取舍在报告中明确记录，避免"为什么不用量化"成为未回答的问题。
+
+---
+
+## 4. 部署方案与参数推导
+
+### 4.1 并行度选择
+
+| 并行度 | 每卡需读权重 | 理论 decode 上限 |
+|---|---|---|
+| TP=1 | 54 GB | 29.6 tok/s |
+| TP=2 | 27 GB | 59.3 tok/s |
+| TP=4 | 13.5 GB | 118.5 tok/s |
+
+TP 之所以能近乎线性提速，是因为**每卡只需读自己那份权重**，
+而通信开销很小：每层 2 次 allreduce、每次 10 KB，64 层合计约 2 MB/token，
+PCIe 4.0 x16 下约 61 µs —— 相对 8.4 ms 的计算时间仅 **0.7%**。
+
+**本项目选择 TP=1，原因是资源约束（仅 1 张卡），不是性能最优解。**
+这一点需要明确，避免把限制包装成设计。
+
+### 4.2 显存预算
+
+| 项 | 计算 | 值 |
+|---|---|---|
+| 卡总显存 | 65520 MiB | 63.98 GiB |
+| 可用（`gpu-memory-utilization=0.92`） | 63.98 × 0.92 | 58.86 GiB |
+| 权重 BF16 | 27B × 2B | 50.3 GiB |
+| 剩余给 KV + 激活 | 58.86 − 50.3 | 约 8.5 GiB |
+| KV 理论容量 | 8.5 GiB ÷ 64 KB | 约 14 万 token |
+
+**实测 KV cache 只有 29,792 token**（约 1.8 GiB），比理论值少约 6.7 GiB。
+
+推测是视觉编码器权重常驻显存所致 —— 该模型是 `ForConditionalGeneration`，
+虽然已通过 `--limit-mm-per-prompt '{"image":0,"video":0}'` 禁用多模态计算，
+但视觉塔的权重仍在显存中。此项列入待查（`PERFORMANCE.md` §5）。
+
+**对单请求 decode 性能无影响**，只影响最大并发与上下文长度。
+
+### 4.3 启动参数与依据
+
+| 参数 | 值 | 依据 |
+|---|---|---|
+| `--tensor-parallel-size` | 1 | 单卡 |
+| `--dtype` | bfloat16 | 全量权重，不量化 |
+| `--max-model-len` | 16384 | KV 实测仅 2.98 万 token，先保守 |
+| `--gpu-memory-utilization` | 0.92 | 权重 50.3 GiB，留 8.5 GiB 给 KV 与激活 |
+| `--max-num-seqs` | 8 | 8 × 16K = 12.8 万 token，接近 KV 上限 |
+| `--limit-mm-per-prompt` | `{"image":0,"video":0}` | 纯文本用途，见 §6.1 |
+| `--enforce-eager` | 排查期开启 | 跑通后关闭，见 §5.2 |
+
+---
+
+## 5. 性能优化实践
+
+### 5.1 第一档：硬件频率策略（1.96×）
+
+**发现过程**：首次测量得到 4.8 tok/s，只有理论值的 16%。检查 `hy-smi` 发现
+`Perf=manual`、`AvgPwr=82 W`，而 `PwrCap=1000 W` —— 卡只用了 8% 的功耗预算。
+
+**处理**：`hy-smi --setperflevel high`，服务无需重启。
+
+**结果**：
+
+| 项 | 改前 | 改后 |
+|---|---|---|
+| 每 token 耗时 | 208 ms | **106 ms** |
+| tok/s | 4.8 | **9.4** |
+| 有效带宽 | 260 GB/s | **509 GB/s** |
+| 带宽利用率 | 16% | **32%** |
+
+**关键细节**：`sclk` 改前改后都是 1500 MHz（最高 level 10），`mclk` 都是 1800 MHz。
+**变的不是频率档位，而是「是否允许动态降频」。**
+
+`manual` 策略下频率随负载波动，而 decode 是持续均匀的访存负载，没有计算间隙让频率
+回升，因此全程跑在降频状态。这一档的价值不在 1.96× 本身，而在它确立了优化顺序：
+**先确认硬件实际工作状态，再谈算法。**
+
+### 5.2 第二档：图执行（进行中）
+
+排查阶段开启的 `--enforce-eager` 会同时禁用 `torch.compile` 和 CUDA Graph：
+
+```
+Enforce eager set, disabling torch.compile and CUDAGraphs
+compilation_config: mode=NONE, cudagraph_mode=NONE
+```
+
+27B 模型每 token 需发起数千次 kernel launch，全部由 Python 逐个发出。
+这部分开销正在验证中（`experiments.md` E02）。
+
+---
+
+## 6. 关键问题与排查经验
+
+### 6.1 多模态 profile_run 造虚假视频导致启动崩溃
+
+**现象**：服务启动失败，报
+
+```
+RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {}
+```
+
+**诊断过程**：报错本身零信息量。关键线索是 `Failed core proc(s): {}` 中的**空集合** ——
+vLLM V1 的 engine core 运行在独立子进程，空集合意味着子进程被系统杀掉、
+主进程拿不到退出码，因此没有 traceback。据此判断根因在更早的日志中。
+
+**根因**：`profile_run` 阶段构造 dummy 多模态输入以测量显存峰值，默认假视频产生
+**229384 token**，超过视觉编码器位置编码的 **131072** 上限：
+
+```
+Token indices sequence length is longer than the specified maximum
+sequence length for this model (229384 > 131072)
+```
+
+随后 `fast_pos_embed_interpolate` 中的 `self.pos_embed(indices)` 索引越界。
+
+**修复**：`--limit-mm-per-prompt '{"image":0,"video":0}'`。
+启动日志确认 `running in text-only mode`。
+
+**经验**：vLLM V1 架构下，`Failed core proc(s): {}` 为空 = 子进程被系统杀死，
+不是代码逻辑错误。主进程的报错永远只有一句话，**根因必然在更上方几十行**。
+
+### 6.2 das 版本链的强耦合
+
+```
+PyTorch 2.9.0  →  torch 2.9.0+das.opt1.dtk2604  →  只能装 *.torch290 的 vllm
+PyTorch 2.10.x →  torch 2.10.0+das...           →  只能装 *.torch2100
+```
+
+wheel 文件名中的 `torchXXX` 后缀是**硬约束**，装错报 `undefined symbol`。
+因此「选 PyTorch 版本」实质是「选能装到哪个 vLLM 版本」。
+
+### 6.3 如何低成本判断某个 vLLM 版本是否支持目标模型
+
+在 das 源上执行 `pip install` 时，本地版本标识（`+das.opt1.dtk2604.torch290`）
+参与依赖回溯，解析器极慢，容易被误判为卡死。
+
+**更快的做法**：只下载 wheel 不装，直接读内容。
+
+```bash
+pip download "vllm==<版本>" --no-deps -d /tmp/vwhl
+python - <<'EOF'
+import zipfile, glob
+z = zipfile.ZipFile(sorted(glob.glob('/tmp/vwhl/vllm-*.whl'))[0])
+print("完整性:", "OK" if z.testzip() is None else "损坏")
+src = z.read('vllm/model_executor/models/registry.py').decode('utf-8', 'ignore')
+for line in src.splitlines():
+    if 'qwen' in line.lower():
+        print(line.strip())
+EOF
+```
+
+答案在 30 秒内得到：**看 `registry.py` 里有没有目标架构的注册项**，
+这是比"看文件名"更权威的判断方式（实现文件可能命名不同，但注册表必须匹配
+`config.json` 的 `architectures` 字段）。
+
+### 6.4 权重加载耗时
+
+| 场景 | 耗时 |
+|---|---|
+| 首次（11 分片，冷读） | 1290 s |
+| 第二次（页缓存命中） | 988 s |
+
+约 38 MB/s，对并行文件系统而言偏慢。可优化方向：`--load-format fastsafetensors`、
+调大 `VLLM_FASTSAFETENSORS_QUEUE_SIZE`。
+
+**这个数字独立于推理性能**，记录在案是为了避免"启动慢"被误认为"推理慢"。
+
+---
+
+## 7. 结论
+
+### 7.1 已完成
+
+1. 在国产 BW1000 上完成 27B 全量模型的 vLLM 服务化部署，输出语义正确
+2. 建立 roofline 模型，把优化目标从"感觉"变成"带宽利用率百分比"
+3. 定位并修复硬件降频问题，获得 1.96× 吞吐提升（16% → 32% 带宽利用率）
+4. 沉淀 4 类可复用的问题排查方法（§6）
+
+### 7.2 尚未完成
+
+1. 图执行优化（进行中）
+2. 算子级后端对比（计划）
+3. 手写 split-K GEMV（计划）
+4. 投机解码（`Qwen3_5MTP` 已在 registry 中确认可用）
+
+### 7.3 方法论小结
+
+这个项目最值得记录的，不是某个具体数字，而是三条可迁移的方法：
+
+1. **先算理论边界，再动手** —— 没有 roofline，就无法判断 4.8 tok/s 是"卡不行"还是"配置错"
+2. **先看硬件状态，再谈算法** —— 频率策略这一档的价值超过后续所有算子优化
+3. **判断"不支持"要用能证伪的方式** —— 查 `registry.py` 而不是看文件名，
+   查 `ZipFile.testzip()` 而不是相信"下载应该完整了"
+
+---
+
+## 附录：复现清单
+
+```bash
+# 1. 环境自检（含带宽 microbench）
+python tools/check_env.py
+
+# 2. 拉高频（否则带宽只有一半）
+hy-smi --setperflevel high
+
+# 3. 起服务
+bash scripts/serve.sh start graph
+bash scripts/serve.sh wait
+
+# 4. 压测
+python bench/bench.py bench/result.csv
+```
+
+完整环境版本与路径映射见 [`env.md`](env.md)。

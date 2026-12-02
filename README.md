@@ -168,9 +168,11 @@ python bench/bench.py bench/result.csv
 
 ```
 .
+├── README.md                 本文件
+├── experiments.md            实验台账：假设 → 判据 → 结果 → 结论
 ├── bench/
 │   ├── bench.py              标准压测（3 场景 × 3 次取中位数）
-│   └── baseline.md           实验台账：改动 → 参数 → 指标 → 结论
+│   └── baseline.md           原始测量记录
 ├── scripts/
 │   ├── env.sh                环境变量（代理用占位符，密码不入库）
 │   ├── serve.sh              服务管理 start|stop|logs|status|wait
@@ -178,8 +180,14 @@ python bench/bench.py bench/result.csv
 ├── tools/
 │   └── check_env.py          环境自检 + 带宽 microbench + roofline 速算
 └── docs/
-    └── env.md                环境记录与 7 条踩坑
+    ├── REPORT.md             技术报告（7 章：边界 → 参数 → 优化 → 排查）
+    ├── PERFORMANCE.md        性能基准、测量方法与瓶颈分析
+    └── env.md                环境记录与踩坑
 ```
+
+**文档分工**：`experiments.md` 记"试了什么、判据是什么"，
+`PERFORMANCE.md` 记"怎么测、测出什么"，`REPORT.md` 记"为什么这样设计"。
+三者不重复。
 
 ---
 
