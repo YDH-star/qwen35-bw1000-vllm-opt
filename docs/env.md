@@ -152,6 +152,36 @@ compilation_config: mode=NONE, cudagraph_mode=NONE
 
 BW 卡紧张时**只关机，不释放**。
 
+### 7.8 停服务要连 EngineCore 一起杀
+
+vLLM V1 的 engine core 跑在独立子进程，且用 `setproctitle` 把进程名改成了
+`VLLM::EngineCore` —— **命令行里没有 "vllm serve" 字样**，主进程死后它被 init 收养（PPID=1），
+继续占着显存。
+
+```bash
+pkill -9 -f "vllm serve"      # 只杀主进程，显存仍占 92%
+ps -ef | grep -i vllm         # → root 2960 1 ... VLLM::EngineCore
+kill -9 2960                  # 才真正释放
+```
+
+通用写法（大小写都覆盖）：
+
+```bash
+ps -ef | grep -iE "vllm|enginecore" | grep -v grep | awk '{print $2}' | xargs -r kill -9
+```
+
+杀完必须确认 `hy-smi` 的 `VRAM%` 回到 0%。
+
+> 这与 7.4 的 `Failed core proc(s): {}` 同源：主进程与 engine core 是两条命，
+> 主进程感知不到子进程的真实状态。
+
+### 7.9 实测带宽只有标称的 78%
+
+`tools/check_env.py` 实测：copy 双向 1346 GB/s、read 单向 **1246 GB/s**（标称 1600）。
+
+**所有 % of peak 必须用 1246 做分母。** 用标称 1600 会把 decode 天花板算成 29.6 tok/s，
+实际只有 **23.1**，差 28% —— 所有百分比会系统性虚低，得出"还有 3 倍空间"的错误结论。
+
 ## 8. 权重加载耗时参考
 
 | 场景 | 耗时 |

@@ -41,7 +41,7 @@ decode 是纯访存受限（计算强度 1 FLOP/byte），若卡工作在降频�
 |---|---|---|---|
 | 256 token 端到端耗时 | 53.24 s | **27.23 s** | −48.9% |
 | decode 吞吐 | 4.8 tok/s | **9.4 tok/s** | **1.96×** |
-| 带宽利用率 | 16% | **32%** | +16 pt |
+| 带宽利用率 | 20.8% | **40.9%** | +20 pt |
 | AvgPwr（空载） | 82 W | 82 W | 不变 |
 | PwrCap | 1000 W | 1000 W | 不变 |
 | mclk | 1800 MHz | 1800 MHz | 不变 |
@@ -55,7 +55,7 @@ decode 是纯访存受限（计算强度 1 FLOP/byte），若卡工作在降频�
 `mclk` 都是 1800 MHz。变的只是「是否允许动态降频」。
 
 `manual` 模式下频率随负载波动回落，而 decode 是持续、均匀的访存负载，
-对频率抖动最敏感；锁在高档后带宽利用率从 16% 翻到 32%。
+对频率抖动最敏感；锁在高档后带宽利用率从 20.8% 翻到 40.9%。
 
 **这条实验的价值不在 1.96× 本身，而在它确立了优化顺序：**
 先确认硬件实际工作状态，再谈算法。否则后面所有算子优化的收益都会被频率波动掩盖，
@@ -87,8 +87,10 @@ compilation_config: mode=NONE, cudagraph_mode=NONE
 ### 方法
 
 ```bash
-bash scripts/serve.sh start graph     # 去掉 eager，加 cudagraph_capture_sizes=[1,2,4,8]
-bash scripts/serve.sh wait
+# 关键：只写 cudagraph_capture_sizes 不会触发捕获，必须显式指定 mode
+vllm serve ... \
+  --compilation-config '{"cudagraph_mode":"piecewise","cudagraph_capture_sizes":[1,2,4,8]}'
+
 python bench/bench.py bench/B2_graph.csv
 ```
 
@@ -96,16 +98,48 @@ python bench/bench.py bench/B2_graph.csv
 
 ### 结果
 
-状态：**进行中**（首次启动需额外 5–10 分钟图捕获）
+**第一次尝试：测量失效，数据作废。**
 
-| 项 | E01 后 | E02 预期 | E02 实测 |
+| 项 | E01 后 | 第一次"B2" | 判定 |
 |---|---|---|---|
-| decode 吞吐 | 9.4 tok/s | 15–20 tok/s | — |
-| 首次启动耗时 | 约 17 min | 约 25 min | — |
+| decode_256 | 9.4 tok/s | 9.29 tok/s | 差异 −1.2%，落在噪声内 |
+| decode_512 | 9.44 tok/s | 9.44 tok/s | 完全相同 |
+
+核查发现**服务根本没重启**：
+
+```bash
+ps -ef | grep "vllm serve"      # PID 2657，启动于 19:53，是 E01 之前的那个进程
+ls -l /proc/2657/fd/1           # → /root/private_data/serve.log
+```
+
+`bash scripts/serve.sh start graph` 静默失败（`source env.sh >/dev/null 2>&1` 把错误
+吞掉了），压测打到了旧服务，所谓"B2 数据"其实是 E01 的重复测量。
+该 CSV 已改名 `B1_dup_DO_NOT_USE.csv`，不进台账。
+
+**第二次尝试：待测。**
 
 ### 结论
 
-待填。
+⚠️ **本次最大教训：测量纪律。**
+
+这个假数据最危险的地方在于**它看起来完全合理** —— 9.29 和 9.4 差 1.2%，
+非常容易被当成"图优化无效"的真结论，进而错误地把瓶颈归因到算子效率上。
+
+压测前必须做三重验证，成本 20 秒：
+
+```bash
+# ① 进程是新的吗
+ps -ef | grep -iE "vllm|enginecore" | grep -v grep
+
+# ② 日志是新文件吗
+ls -l /proc/<pid>/fd/1
+
+# ③ 关键参数真的生效了吗
+grep -oE '"cudagraph_mode":[^,]*' <日志>     # 期望 PIECEWISE，不是 NONE
+```
+
+> **"压测跑完了" ≠ "测到了新配置"。**
+> 只要这三条没验，任何看似合理的数字都不能进台账。
 
 ---
 

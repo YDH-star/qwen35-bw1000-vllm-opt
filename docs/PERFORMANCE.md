@@ -72,13 +72,20 @@ hy-smi --showclocks
 **关键发现**：`Perf` 字段初始为 `manual`，虽然 `sclk` 已在最高 level，
 但策略允许随负载降频。执行 `hy-smi --setperflevel high` 后频率锁定，吞吐翻倍。
 
-### 2.2 显存带宽
+### 2.2 显存带宽（已实测）
 
 | 项 | 值 |
 |---|---|
 | 标称带宽 | 1600 GB/s |
-| 实测带宽 | **待测**（`python tools/check_env.py`） |
-| 说明 | copy 双向 / sum 单向两个口径都要测，后者才是 % of peak 的正确分母 |
+| **copy 双向** | **1346.0 GB/s** |
+| **read 单向** | **1245.9 GB/s** ← **% of peak 的分母** |
+| 达成率 | **77.9%**（read / 标称） |
+| 测量方法 | `tools/check_env.py`：512 MB 张量 copy / sum，预热 3 次后跑 20 次取均值 |
+
+**为什么必须实测**：按标称 1600 算，decode 天花板是 29.6 tok/s；
+按实测 1246 算，只有 **23.1 tok/s**。两者差 28%，会让所有百分比系统性失真。
+
+本项目后续所有「带宽利用率」一律以 **1245.9 GB/s** 为分母。
 
 ---
 
@@ -88,8 +95,8 @@ hy-smi --showclocks
 
 | 档 | 改动 | decode tok/s | 带宽利用率 | 相对基线 |
 |---|---|---|---|---|
-| — | Baseline（`Perf=manual` + eager） | 4.8 | 16% | 1.00× |
-| 1 | `hy-smi --setperflevel high` | **9.4** | **32%** | **1.96×** |
+| — | Baseline（`Perf=manual` + eager） | 4.8 | 20.8% | 1.00× |
+| 1 | `hy-smi --setperflevel high` | **9.4** | **40.9%** | **1.96×** |
 | 2 | 去 eager + CUDA Graph | 待测 | — | — |
 
 ### 3.2 第一档：频率策略（已采纳）
@@ -109,7 +116,7 @@ hy-smi --setperflevel high
 | 每 token 耗时 | 208 ms | **106 ms** | −49.0% |
 | 每 token 读字节 | 54 GB | 54 GB | 不变 |
 | 有效带宽 | 260 GB/s | **509 GB/s** | +95.8% |
-| 带宽利用率（标称） | 16% | **32%** | +16 pt |
+| 带宽利用率（实测 1246 GB/s） | 20.8% | **40.9%** | +20 pt |
 
 **机制**：`manual` 模式允许动态降频。decode 是持续均匀的访存负载，没有计算间隙可以让
 频率回升，因此全程跑在降频状态。锁定 `high` 后带宽达成率翻倍。
@@ -157,7 +164,7 @@ hy-smi --setperflevel high
 | 来源 | 估算 | 状态 |
 |---|---|---|
 | kernel launch 开销（eager 模式） | 数十 ms | **E02 正在验证** |
-| 有效带宽未达峰值（32% → 75% 才算健康） | 数十 ms | 依赖 E02 结果 |
+| 有效带宽未达峰值（40.9% → 75% 才算健康） | 数十 ms | 依赖 E02 结果 |
 | 逐元素算子（RMSNorm / SiLU / 残差） | 未知 | 待 profiler |
 | 线性注意力层的 recurrent update | 未知 | 待 profiler |
 

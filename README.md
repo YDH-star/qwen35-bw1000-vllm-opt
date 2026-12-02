@@ -19,9 +19,9 @@
 
 | 指标 | Baseline | 当前 | 天花板 |
 |---|---|---|---|
-| **decode 吞吐** | 4.8 tok/s | **9.4 tok/s** | 29.6 tok/s |
+| **decode 吞吐** | 4.8 tok/s | **9.4 tok/s** | 23.1 tok/s |
 | 256 token 端到端耗时 | 53.24 s | **27.23 s** | — |
-| **带宽利用率** | 16% | **32%** | 100% |
+| **带宽利用率** | 20.8% | **40.9%** | 100% |
 | KV cache 容量（实测） | 29,792 token | 同左 | — |
 | 权重加载 | 988 s | 同左 | — |
 
@@ -34,8 +34,10 @@
 >    固定 workload 为 256 token 输出、`temperature=0`、`enable_thinking=false`，保证长度可复现。
 > 2. 每项跑 3 次取**中位数**。测试环境为 1/8 共享节点（15 核 / 59 GB，非独占），
 >    方差超 5% 的数据作废重测。
-> 3. 「天花板 29.6 tok/s」是 `1.6 TB/s ÷ 54 GB` 的理论值，需扣除 kernel 效率损失；
->    实际可达上限约 20–26 tok/s，**不能用它论证"还有 3 倍优化空间"**。
+> 3. 「天花板 23.1 tok/s」按**实测带宽 1246 GB/s** 计算，不是标称 1600。实测由
+>    `tools/check_env.py` 的 microbench 得出（copy 双向 1346 GB/s、read 单向 1246 GB/s），
+>    达成标称值的 77.9%。**用标称值算会高估天花板到 29.6，所有百分比随之失真**。
+>    实际可达上限约 18–21 tok/s，不能用它论证"还有 N 倍空间"。
 > 4. KV cache 与带宽利用率均为单轮实测，随上下文长度和并发数变化。
 
 ---
@@ -50,9 +52,10 @@
 | 每 token 计算量 | 54 GFLOP | 2 × 27B |
 | **decode 计算强度** | **1.0 FLOP/byte** | 54 GFLOP ÷ 54 GB |
 | BW1000 算力 | 480 TFLOPS | FP16/BF16 |
-| BW1000 带宽 | 1.6 TB/s | HBM2E |
+| BW1000 带宽（标称） | 1.6 TB/s | HBM2E |
+| **实测带宽** | **1246 GB/s** | microbench，达标的 77.9% |
 | **Ridge point** | **300 FLOP/byte** | 480 T ÷ 1.6 T |
-| **单卡 decode 天花板** | **29.6 tok/s** | 1.6 TB/s ÷ 54 GB |
+| **单卡 decode 天花板** | **23.1 tok/s** | **1246 GB/s** ÷ 54 GB |
 
 计算强度比 ridge point 低 **300 倍** —— decode 阶段算力几乎完全闲置。
 
@@ -74,8 +77,8 @@
 
 | 档 | 改动 | 收益 | 机制 |
 |---|---|---|---|
-| 1 | **`hy-smi --setperflevel high`** | 4.8 → **9.4 tok/s**（1.96×） | 卡初始为 `Perf=manual`，动态降频；带宽 16% → 32% |
-| 2 | 去掉 `--enforce-eager`，开 CUDA Graph | 待测（预期 +50–80%） | 见「已知问题 3」，eager 会同时禁用 compile 和图 |
+| 1 | **`hy-smi --setperflevel high`** | 4.8 → **9.4 tok/s**（1.96×） | 卡初始为 `Perf=manual`，动态降频；带宽 20.8% → 40.9% |
+| 2 | 去掉 `--enforce-eager`，开 CUDA Graph | **待重测**（首次测量因服务未真正重启而失效，数据作废） | 见「已知问题 3」，eager 会同时禁用 compile 和图 |
 
 **为什么第 1 档排在最前**：`hy-smi` 显示功耗 82 W，而功耗上限是 1000 W —— 卡只用了 8% 的预算。
 **先看硬件状态，再谈算法优化**，这一档比后续任何算子优化都划算。
@@ -217,7 +220,7 @@ python bench/bench.py bench/result.csv
 
 | 并行度 | 每卡需读权重 | 理论 decode 上限 | 说明 |
 |---|---|---|---|
-| TP=1 | 54 GB | 29.6 tok/s | 本项目：验证过、无卡间通信、roofline 最纯粹 |
+| TP=1 | 54 GB | 23.1 tok/s | 本项目：验证过、无卡间通信、roofline 最纯粹 |
 | TP=4 | 13.5 GB | 118.5 tok/s | 后续可扩展方向 |
 
 TP=4 的通信开销其实很小（128 次 allreduce × 10 KB ≈ 2 MB/token，PCIe 4.0 下约 61 µs，
@@ -275,7 +278,7 @@ hy-smi --setperflevel high
 ```
 
 **效果**：256 token 耗时 53.24 → 27.23 s，吞吐 4.8 → 9.4 tok/s（**1.96×**），
-带宽利用率 16% → 32%。**服务无需重启。**
+带宽利用率 20.8% → 40.9%。**服务无需重启。**
 
 ### 3. `--enforce-eager` 会同时关掉 compile 和图（待处理）
 
@@ -313,7 +316,7 @@ PyTorch 2.10.x →  torch 2.10.0+das...           →  只能装 *.torch2100
 ## Roadmap
 
 - [x] 环境搭建 + 模型跑通（Stage 0 / 1）
-- [ ] 开 CUDA Graph + torch.compile
+- [ ] 开 CUDA Graph + torch.compile（首次测量因服务未重启而失效，待重跑）
 - [ ] 定位 KV cache 仅 2.98 万 token 的原因（视觉编码器占约 6.7 GiB？）
 - [ ] 算子后端对比矩阵（GEMM / attention / 线性注意力）
 - [ ] 手写 split-K GEMV，目标 ≥85% of peak BW
