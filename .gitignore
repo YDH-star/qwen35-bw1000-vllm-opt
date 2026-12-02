@@ -31,3 +31,7 @@ Thumbs.db
 .env.*
 *secret*
 *credential*
+
+# 打包产物
+*.tar.gz
+*.zip
