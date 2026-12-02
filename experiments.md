@@ -96,11 +96,11 @@ python bench/bench.py bench/B2_graph.csv
 
 ### 结果
 
-状态：**进行中**（首次启动需额外 5～10 分钟图捕获）
+状态：**进行中**（首次启动需额外 5–10 分钟图捕获）
 
 | 项 | E01 后 | E02 预期 | E02 实测 |
 |---|---|---|---|
-| decode 吞吐 | 9.4 tok/s | 15～20 tok/s | — |
+| decode 吞吐 | 9.4 tok/s | 15–20 tok/s | — |
 | 首次启动耗时 | 约 17 min | 约 25 min | — |
 
 ### 结论
@@ -160,7 +160,7 @@ python bench/bench.py bench/B2_graph.csv
 ### 假设
 
 decode 阶段 M=1 的 GEMV 是纯带宽受限，通用库（rocBLAS/Tensile）的 tile 策略在 M=1 时
-行方向严重浪费，实测带宽达成率通常只有 50～65%。手写 split-K 实现可逼近 85%。
+行方向严重浪费，实测带宽达成率通常只有 50–65%。手写 split-K 实现可逼近 85%。
 
 ### 判据
 
