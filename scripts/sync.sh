@@ -34,8 +34,10 @@ EXCLUDES=(
 case "${1:-}" in
   pack)
     tar "${EXCLUDES[@]}" -czf "$TARBALL" .
-    echo "已打包: $(pwd)/$TARBALL  ($(du -h "$TARBALL" | cut -f1))"
-    echo "上传后容器内执行: mkdir -p $REMOTE_DIR && tar -xzf $TARBALL -C $REMOTE_DIR"
+    echo "已打包: $(cd .. && pwd)/proj2.tar.gz  ($(du -h "$TARBALL" | cut -f1))"
+    echo "（输出在仓库的上级目录，不会混进 git）"
+    echo "上传到容器的 /root/private_data 后执行:"
+    echo "  mkdir -p /root/private_data/proj2 && tar -xzf /root/private_data/proj2.tar.gz -C /root/private_data/proj2"
     ;;
 
   push)
