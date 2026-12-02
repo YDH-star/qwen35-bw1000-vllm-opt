@@ -19,7 +19,7 @@ HOST="${SCNetHost:-}"
 PORT="${SCNetPort:-22}"
 USER_NAME="${SCNetUser:-root}"
 REMOTE_DIR="${SCNetDir:-/root/private_data/proj2}"
-TARBALL="proj2.tar.gz"
+TARBALL="../proj2.tar.gz"          # 打在上级（私有）目录，避免混进仓库
 
 EXCLUDES=(
   --exclude='.git'
@@ -28,7 +28,7 @@ EXCLUDES=(
   --exclude='*.pyc'
   --exclude='*.safetensors'
   --exclude='.vscode'
-  --exclude="$TARBALL"
+  --exclude='proj2.tar.gz'
 )
 
 case "${1:-}" in
