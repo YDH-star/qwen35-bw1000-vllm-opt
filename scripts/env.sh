@@ -8,7 +8,7 @@ export VLLM_FASTSAFETENSORS_QUEUE_SIZE=8
 export no_proxy="localhost,127.0.0.1,::1,10.0.0.0/8"
 
 # 平台代理（仅下载依赖时需要；密码请自行填写，勿提交到仓库）
-# export http_proxy="http://<user>:<pass>@10.16.1.51:3128"
+# export http_proxy="http://<user>:<pass>@<proxy-host>:<port>"
 # export https_proxy="$http_proxy"
 
 # 路径

@@ -18,8 +18,8 @@
 
 | 容器内 | 宿主机 | 用途 |
 |---|---|---|
-| `/root/private_data` | `/public/home/acyjxz1jqo` | **个人持久**，代码/模型/环境都放这 |
-| `/root/group_data` | `/public/share/acyjxz1jqo` | 团队共享 |
+| `/root/private_data` | `/public/home/<user>` | **个人持久**，代码/模型/环境都放这 |
+| `/root/group_data` | `/public/share/<user>` | 团队共享 |
 | `/root/public_data` | `/public/SothisAI/sharingCenter` | 平台共享（**只读**） |
 
 模型路径：
@@ -60,7 +60,7 @@ pip config set global.trusted-host pypi.sourcefind.cn
 容器默认无外网，需通过平台代理（**账号密码不入库，从平台公告处获取**）：
 
 ```bash
-export http_proxy="http://<user>:<pass>@10.16.1.51:3128"
+export http_proxy="http://<user>:<pass>@<proxy-host>:<port>"
 export https_proxy="$http_proxy"
 export no_proxy="localhost,127.0.0.1,::1,10.0.0.0/8"
 ```
