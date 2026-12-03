@@ -201,14 +201,19 @@ python bench/bench.py bench/result.csv
 │   └── bench.py              标准压测（3 场景 × 3 次取中位数）
 ├── scripts/
 │   ├── env.sh                环境变量（代理用占位符，密码不入库）
-│   ├── serve.sh              服务管理 start|stop|logs|status|wait
+│   ├── serve.sh              服务管理 start|stop|logs|status|wait|verify
 │   └── sync.sh               本地↔容器同步 pack|push|pull
 ├── tools/
-│   └── check_env.py          环境自检 + 带宽 microbench + roofline 速算
+│   ├── check_env.py          环境自检 + 带宽 microbench + roofline 速算
+│   ├── profile_offline.py    离线跑模型供 hipprof 采样
+│   └── probe_gemm.py         探测每个 GEMM 的真实 (M, N, K)
+├── logs/                     运行期日志（入库的只有说明文件）
 └── docs/
     ├── REPORT.md             技术报告（7 章：边界 → 参数 → 优化 → 排查）
     ├── PERFORMANCE.md        性能基准、测量方法与瓶颈分析
-    └── env.md                环境记录与踩坑
+    ├── env.md                环境记录与踩坑
+    └── images/
+        └── kernel_breakdown.svg   decode 算子耗时分布
 ```
 
 `experiments.md` 记实验过程，`PERFORMANCE.md` 记测量方法，`REPORT.md` 记设计推导，三份内容不重复。
