@@ -1,142 +1,141 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 558" width="900" height="558" role="img" aria-label="Kernel time distribution during decode for Qwen3.5-27B on BW1000: GEMM 65.0%, elementwise 30.0%, linear attention 3.0%, other 2.0%">
-  <rect width="900" height="558" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 566" width="900" height="566" role="img" aria-label="Kernel time distribution during decode: GEMM 65.0 percent, elementwise 30.0 percent, linear attention 3.0 percent, other 2.0 percent">
+  <rect width="900" height="566" fill="#ffffff"/>
   <g font-family="'Helvetica Neue', Helvetica, Arial, sans-serif">
 
-    <!-- Title block -->
-    <text x="40" y="27" font-size="15.5" font-weight="600" fill="#111111">Kernel time distribution during decode</text>
-    <text x="40" y="45" font-size="9" fill="#666666">Qwen3.5-27B · BW1000 (gfx936) · DTK 26.04 · 10 decode rounds × 64 tokens · 98 kernels · 83.7 s cumulative</text>
+    <!-- Title -->
+    <text x="44" y="34" font-size="17" font-weight="600" fill="#111111">Kernel time distribution during decode</text>
+    <text x="44" y="54" font-size="11" fill="#666666">Qwen3.5-27B · BW1000 (gfx936) · 10 decode rounds × 64 tokens · 98 kernels · 83.7 s cumulative</text>
 
     <!-- ============ Panel (a) ============ -->
-    <text x="40" y="68" font-size="10" font-weight="700" fill="#111111">(a)</text>
-    <text x="66" y="68" font-size="9.5" fill="#333333">Time share by kernel category</text>
+    <text x="44" y="80" font-size="13" font-weight="700" fill="#111111">(a)</text>
+    <text x="73" y="80" font-size="12.5" fill="#333333">Time share by kernel category</text>
 
-    <!-- stacked bar: 40 -> 860, width 820, height 24 -->
-    <rect x="40" y="76" width="533" height="24" fill="#0072B2"/>
-    <rect x="573" y="76" width="246" height="24" fill="#E69F00"/>
-    <rect x="819" y="76" width="24.6" height="24" fill="#009E73"/>
-    <rect x="843.6" y="76" width="16.4" height="24" fill="#CCCCCC"/>
+    <!-- stacked bar: 44 -> 856, width 812 -->
+    <rect x="44" y="94" width="527.8" height="30" fill="#0072B2"/>
+    <rect x="571.8" y="94" width="243.6" height="30" fill="#E69F00"/>
+    <rect x="815.4" y="94" width="24.4" height="30" fill="#009E73"/>
+    <rect x="839.8" y="94" width="16.2" height="30" fill="#CCCCCC"/>
 
-    <text x="306" y="92" font-size="10.5" font-weight="600" fill="#ffffff" text-anchor="middle">GEMM 65.0%</text>
-    <text x="696" y="92" font-size="10.5" font-weight="600" fill="#3d2600" text-anchor="middle">Elementwise 30.0%</text>
+    <text x="308" y="114" font-size="14" font-weight="600" fill="#ffffff" text-anchor="middle">GEMM 65.0%</text>
+    <text x="694" y="114" font-size="13" font-weight="600" fill="#3d2600" text-anchor="middle">Elementwise 30.0%</text>
 
-    <!-- x axis of panel a -->
-    <line x1="40" y1="100" x2="860" y2="100" stroke="#333333" stroke-width="1"/>
-    <line x1="40" y1="100" x2="40" y2="104" stroke="#333333" stroke-width="1"/>
-    <line x1="204" y1="100" x2="204" y2="104" stroke="#333333" stroke-width="1"/>
-    <line x1="368" y1="100" x2="368" y2="104" stroke="#333333" stroke-width="1"/>
-    <line x1="532" y1="100" x2="532" y2="104" stroke="#333333" stroke-width="1"/>
-    <line x1="696" y1="100" x2="696" y2="104" stroke="#333333" stroke-width="1"/>
-    <line x1="860" y1="100" x2="860" y2="104" stroke="#333333" stroke-width="1"/>
-    <text x="40" y="116" font-size="9" fill="#555555" text-anchor="middle">0</text>
-    <text x="204" y="116" font-size="9" fill="#555555" text-anchor="middle">20</text>
-    <text x="368" y="116" font-size="9" fill="#555555" text-anchor="middle">40</text>
-    <text x="532" y="116" font-size="9" fill="#555555" text-anchor="middle">60</text>
-    <text x="696" y="116" font-size="9" fill="#555555" text-anchor="middle">80</text>
-    <text x="860" y="116" font-size="9" fill="#555555" text-anchor="middle">100</text>
-    <text x="450" y="131" font-size="8.5" fill="#666666" text-anchor="middle">Share of total kernel time (%)</text>
+    <!-- x axis -->
+    <line x1="44" y1="124" x2="856" y2="124" stroke="#333333" stroke-width="1"/>
+    <line x1="44" y1="124" x2="44" y2="129" stroke="#333333" stroke-width="1"/>
+    <line x1="206.4" y1="124" x2="206.4" y2="129" stroke="#333333" stroke-width="1"/>
+    <line x1="368.8" y1="124" x2="368.8" y2="129" stroke="#333333" stroke-width="1"/>
+    <line x1="531.2" y1="124" x2="531.2" y2="129" stroke="#333333" stroke-width="1"/>
+    <line x1="693.6" y1="124" x2="693.6" y2="129" stroke="#333333" stroke-width="1"/>
+    <line x1="856" y1="124" x2="856" y2="129" stroke="#333333" stroke-width="1"/>
+    <text x="44" y="143" font-size="11" fill="#555555" text-anchor="middle">0</text>
+    <text x="206.4" y="143" font-size="11" fill="#555555" text-anchor="middle">20</text>
+    <text x="368.8" y="143" font-size="11" fill="#555555" text-anchor="middle">40</text>
+    <text x="531.2" y="143" font-size="11" fill="#555555" text-anchor="middle">60</text>
+    <text x="693.6" y="143" font-size="11" fill="#555555" text-anchor="middle">80</text>
+    <text x="856" y="143" font-size="11" fill="#555555" text-anchor="middle">100</text>
+    <text x="450" y="161" font-size="10.5" fill="#666666" text-anchor="middle">Share of total kernel time (%)</text>
 
     <!-- legend -->
-    <rect x="40" y="139" width="8" height="8" fill="#0072B2"/>
-    <text x="52" y="147" font-size="9.5" fill="#333333">GEMM (rocBLAS)</text>
-    <rect x="220" y="139" width="8" height="8" fill="#E69F00"/>
-    <text x="232" y="147" font-size="9.5" fill="#333333">Elementwise / fused</text>
-    <rect x="420" y="139" width="8" height="8" fill="#009E73"/>
-    <text x="432" y="147" font-size="9.5" fill="#333333">Linear attention (3.0%)</text>
-    <rect x="620" y="139" width="8" height="8" fill="#CCCCCC"/>
-    <text x="632" y="147" font-size="9.5" fill="#333333">Other (2.0%)</text>
+    <rect x="44" y="167" width="11" height="11" fill="#0072B2"/>
+    <text x="61" y="177" font-size="12" fill="#333333">GEMM (rocBLAS)</text>
+    <rect x="190" y="167" width="11" height="11" fill="#E69F00"/>
+    <text x="207" y="177" font-size="12" fill="#333333">Elementwise / fused</text>
+    <rect x="360" y="167" width="11" height="11" fill="#009E73"/>
+    <text x="377" y="177" font-size="12" fill="#333333">Linear attention (3.0%)</text>
+    <rect x="555" y="167" width="11" height="11" fill="#CCCCCC"/>
+    <text x="572" y="177" font-size="12" fill="#333333">Other (2.0%)</text>
 
     <!-- ============ Panel (b) ============ -->
-    <text x="40" y="168" font-size="10" font-weight="700" fill="#111111">(b)</text>
-    <text x="66" y="168" font-size="9.5" fill="#333333">Top-10 kernels by cumulative time</text>
+    <text x="44" y="208" font-size="13" font-weight="700" fill="#111111">(b)</text>
+    <text x="73" y="208" font-size="12.5" fill="#333333">Top-10 kernels by cumulative time</text>
 
-    <!-- column headers -->
-    <text x="730" y="180" font-size="8.5" fill="#666666" text-anchor="end">time (%)</text>
-    <text x="830" y="180" font-size="8.5" fill="#666666" text-anchor="end">calls</text>
+    <text x="720" y="224" font-size="10.5" fill="#666666" text-anchor="end">time (%)</text>
+    <text x="830" y="224" font-size="10.5" fill="#666666" text-anchor="end">calls</text>
 
-    <!-- grid: x = 380/460/540/620 (10/20/30/40 %), from 184 to 478 -->
-    <line x1="380" y1="184" x2="380" y2="478" stroke="#e5e5e5" stroke-width="1" stroke-dasharray="3,3"/>
-    <line x1="460" y1="184" x2="460" y2="478" stroke="#e5e5e5" stroke-width="1" stroke-dasharray="3,3"/>
-    <line x1="540" y1="184" x2="540" y2="478" stroke="#e5e5e5" stroke-width="1" stroke-dasharray="3,3"/>
-    <line x1="620" y1="184" x2="620" y2="478" stroke="#e5e5e5" stroke-width="1" stroke-dasharray="3,3"/>
+    <!-- grid -->
+    <line x1="380" y1="230" x2="380" y2="488" stroke="#e5e5e5" stroke-width="1" stroke-dasharray="3,3"/>
+    <line x1="460" y1="230" x2="460" y2="488" stroke="#e5e5e5" stroke-width="1" stroke-dasharray="3,3"/>
+    <line x1="540" y1="230" x2="540" y2="488" stroke="#e5e5e5" stroke-width="1" stroke-dasharray="3,3"/>
+    <line x1="620" y1="230" x2="620" y2="488" stroke="#e5e5e5" stroke-width="1" stroke-dasharray="3,3"/>
 
-    <!-- row 0: MT64x32x32 43.9% -->
-    <text x="40" y="199" font-size="9.5" fill="#222222">rocBLAS GEMM 64×32×32</text>
-    <rect x="300" y="190" width="351.2" height="12" fill="#0072B2"/>
-    <text x="730" y="199" font-size="9.5" font-weight="600" fill="#111111" text-anchor="end">43.9</text>
-    <text x="830" y="199" font-size="8.5" fill="#888888" text-anchor="end">91,952</text>
+    <!-- row 0 -->
+    <text x="44" y="245" font-size="12.5" fill="#222222">rocBLAS GEMM 64×32×32</text>
+    <rect x="300" y="234" width="340" height="14" fill="#0072B2"/>
+    <text x="720" y="245" font-size="13" font-weight="600" fill="#111111" text-anchor="end">43.9</text>
+    <text x="830" y="245" font-size="11.5" fill="#888888" text-anchor="end">91,952</text>
 
-    <!-- row 1: elementwise 27.2% -->
-    <text x="40" y="229" font-size="9.5" fill="#222222">vectorized_elementwise_kernel</text>
-    <rect x="300" y="220" width="217.6" height="12" fill="#E69F00"/>
-    <text x="730" y="229" font-size="9.5" font-weight="600" fill="#111111" text-anchor="end">27.2</text>
-    <text x="830" y="229" font-size="8.5" fill="#888888" text-anchor="end">89,545</text>
+    <!-- row 1 -->
+    <text x="44" y="271" font-size="12.5" fill="#222222">vectorized_elementwise_kernel</text>
+    <rect x="300" y="260" width="210.7" height="14" fill="#E69F00"/>
+    <text x="720" y="271" font-size="13" font-weight="600" fill="#111111" text-anchor="end">27.2</text>
+    <text x="830" y="271" font-size="11.5" fill="#888888" text-anchor="end">89,545</text>
 
-    <!-- row 2: MT32x16x4 14.7% (target) -->
-    <text x="40" y="259" font-size="9.5" font-weight="600" fill="#111111">rocBLAS GEMM 32×16×4<tspan dy="-3.5" font-size="7.5">*</tspan></text>
-    <rect x="300" y="250" width="117.6" height="12" fill="#0072B2" stroke="#111111" stroke-width="0.8"/>
-    <text x="730" y="259" font-size="9.5" font-weight="600" fill="#111111" text-anchor="end">14.7</text>
-    <text x="830" y="259" font-size="8.5" fill="#888888" text-anchor="end">107,264</text>
+    <!-- row 2 (target) -->
+    <text x="44" y="297" font-size="12.5" font-weight="600" fill="#111111">rocBLAS GEMM 32×16×4<tspan dy="-4" font-size="9">*</tspan></text>
+    <rect x="300" y="286" width="113.9" height="14" fill="#0072B2" stroke="#111111" stroke-width="0.9"/>
+    <text x="720" y="297" font-size="13" font-weight="600" fill="#111111" text-anchor="end">14.7</text>
+    <text x="830" y="297" font-size="11.5" fill="#888888" text-anchor="end">107,264</text>
 
-    <!-- row 3: MT128x32x32 3.6% -->
-    <text x="40" y="289" font-size="9.5" fill="#222222">rocBLAS GEMM 128×32×32</text>
-    <rect x="300" y="280" width="28.8" height="12" fill="#0072B2"/>
-    <text x="730" y="289" font-size="9.5" font-weight="600" fill="#111111" text-anchor="end">3.6</text>
-    <text x="830" y="289" font-size="8.5" fill="#888888" text-anchor="end">13,136</text>
+    <!-- row 3 -->
+    <text x="44" y="323" font-size="12.5" fill="#222222">rocBLAS GEMM 128×32×32</text>
+    <rect x="300" y="312" width="27.9" height="14" fill="#0072B2"/>
+    <text x="720" y="323" font-size="13" font-weight="600" fill="#111111" text-anchor="end">3.6</text>
+    <text x="830" y="323" font-size="11.5" fill="#888888" text-anchor="end">13,136</text>
 
-    <!-- row 4: chunk_fwd_kernel_o 1.2% -->
-    <text x="40" y="319" font-size="9.5" fill="#222222">chunk_fwd_kernel_o</text>
-    <rect x="300" y="310" width="9.6" height="12" fill="#009E73"/>
-    <text x="730" y="319" font-size="9.5" font-weight="600" fill="#111111" text-anchor="end">1.2</text>
-    <text x="830" y="319" font-size="8.5" fill="#888888" text-anchor="end">62,939</text>
+    <!-- row 4 -->
+    <text x="44" y="349" font-size="12.5" fill="#222222">chunk_fwd_kernel_o</text>
+    <rect x="300" y="338" width="9.3" height="14" fill="#009E73"/>
+    <text x="720" y="349" font-size="13" font-weight="600" fill="#111111" text-anchor="end">1.2</text>
+    <text x="830" y="349" font-size="11.5" fill="#888888" text-anchor="end">62,939</text>
 
-    <!-- row 5: MT256x256x16 1.1% -->
-    <text x="40" y="349" font-size="9.5" fill="#222222">rocBLAS GEMM 256×256×16 (prefill)</text>
-    <rect x="300" y="340" width="8.8" height="12" fill="#0072B2"/>
-    <text x="730" y="349" font-size="9.5" font-weight="600" fill="#111111" text-anchor="end">1.1</text>
-    <text x="830" y="349" font-size="8.5" fill="#888888" text-anchor="end">128</text>
+    <!-- row 5 -->
+    <text x="44" y="375" font-size="12.5" fill="#222222">rocBLAS GEMM 256×256×16 (prefill)</text>
+    <rect x="300" y="364" width="8.5" height="14" fill="#0072B2"/>
+    <text x="720" y="375" font-size="13" font-weight="600" fill="#111111" text-anchor="end">1.1</text>
+    <text x="830" y="375" font-size="11.5" fill="#888888" text-anchor="end">128</text>
 
-    <!-- row 6: MT32x32x32 0.8% -->
-    <text x="40" y="379" font-size="9.5" fill="#222222">rocBLAS GEMM 32×32×32</text>
-    <rect x="300" y="370" width="6.4" height="12" fill="#0072B2"/>
-    <text x="730" y="379" font-size="9.5" font-weight="600" fill="#111111" text-anchor="end">0.8</text>
-    <text x="830" y="379" font-size="8.5" fill="#888888" text-anchor="end">39,408</text>
+    <!-- row 6 -->
+    <text x="44" y="401" font-size="12.5" fill="#222222">rocBLAS GEMM 32×32×32</text>
+    <rect x="300" y="390" width="6.2" height="14" fill="#0072B2"/>
+    <text x="720" y="401" font-size="13" font-weight="600" fill="#111111" text-anchor="end">0.8</text>
+    <text x="830" y="401" font-size="11.5" fill="#888888" text-anchor="end">39,408</text>
 
-    <!-- row 7: fused_recurrent 0.7% -->
-    <text x="40" y="409" font-size="9.5" fill="#222222">fused_recurrent_gated_delta_rule</text>
-    <rect x="300" y="400" width="5.6" height="12" fill="#009E73"/>
-    <text x="730" y="409" font-size="9.5" font-weight="600" fill="#111111" text-anchor="end">0.7</text>
-    <text x="830" y="409" font-size="8.5" fill="#888888" text-anchor="end">39,504</text>
+    <!-- row 7 -->
+    <text x="44" y="427" font-size="12.5" fill="#222222">fused_recurrent_gated_delta_rule</text>
+    <rect x="300" y="416" width="5.4" height="14" fill="#009E73"/>
+    <text x="720" y="427" font-size="13" font-weight="600" fill="#111111" text-anchor="end">0.7</text>
+    <text x="830" y="427" font-size="11.5" fill="#888888" text-anchor="end">39,504</text>
 
-    <!-- row 8: triton_per_fused_1 0.6% -->
-    <text x="40" y="439" font-size="9.5" fill="#222222">triton_per_fused_1 (RMSNorm)</text>
-    <rect x="300" y="430" width="4.8" height="12" fill="#E69F00"/>
-    <text x="730" y="439" font-size="9.5" font-weight="600" fill="#111111" text-anchor="end">0.6</text>
-    <text x="830" y="439" font-size="8.5" fill="#888888" text-anchor="end">40,464</text>
+    <!-- row 8 -->
+    <text x="44" y="453" font-size="12.5" fill="#222222">triton_per_fused_1 (RMSNorm)</text>
+    <rect x="300" y="442" width="4.6" height="14" fill="#E69F00"/>
+    <text x="720" y="453" font-size="13" font-weight="600" fill="#111111" text-anchor="end">0.6</text>
+    <text x="830" y="453" font-size="11.5" fill="#888888" text-anchor="end">40,464</text>
 
-    <!-- row 9: MT256x256x16 #2 0.5% -->
-    <text x="40" y="469" font-size="9.5" fill="#222222">rocBLAS GEMM 256×256×16 #2</text>
-    <rect x="300" y="460" width="4" height="12" fill="#0072B2"/>
-    <text x="730" y="469" font-size="9.5" font-weight="600" fill="#111111" text-anchor="end">0.5</text>
-    <text x="830" y="469" font-size="8.5" fill="#888888" text-anchor="end">128</text>
+    <!-- row 9 -->
+    <text x="44" y="479" font-size="12.5" fill="#222222">rocBLAS GEMM 256×256×16 #2</text>
+    <rect x="300" y="468" width="4" height="14" fill="#0072B2"/>
+    <text x="720" y="479" font-size="13" font-weight="600" fill="#111111" text-anchor="end">0.5</text>
+    <text x="830" y="479" font-size="11.5" fill="#888888" text-anchor="end">128</text>
 
     <!-- x axis of panel b -->
-    <line x1="300" y1="478" x2="700" y2="478" stroke="#333333" stroke-width="1"/>
-    <line x1="300" y1="478" x2="300" y2="482" stroke="#333333" stroke-width="1"/>
-    <line x1="380" y1="478" x2="380" y2="482" stroke="#333333" stroke-width="1"/>
-    <line x1="460" y1="478" x2="460" y2="482" stroke="#333333" stroke-width="1"/>
-    <line x1="540" y1="478" x2="540" y2="482" stroke="#333333" stroke-width="1"/>
-    <line x1="620" y1="478" x2="620" y2="482" stroke="#333333" stroke-width="1"/>
-    <line x1="700" y1="478" x2="700" y2="482" stroke="#333333" stroke-width="1"/>
-    <text x="300" y="494" font-size="9" fill="#555555" text-anchor="middle">0</text>
-    <text x="380" y="494" font-size="9" fill="#555555" text-anchor="middle">10</text>
-    <text x="460" y="494" font-size="9" fill="#555555" text-anchor="middle">20</text>
-    <text x="540" y="494" font-size="9" fill="#555555" text-anchor="middle">30</text>
-    <text x="620" y="494" font-size="9" fill="#555555" text-anchor="middle">40</text>
-    <text x="700" y="494" font-size="9" fill="#555555" text-anchor="middle">50</text>
-    <text x="500" y="509" font-size="8.5" fill="#666666" text-anchor="middle">Cumulative time (%)</text>
+    <line x1="300" y1="488" x2="700" y2="488" stroke="#333333" stroke-width="1"/>
+    <line x1="300" y1="488" x2="300" y2="493" stroke="#333333" stroke-width="1"/>
+    <line x1="380" y1="488" x2="380" y2="493" stroke="#333333" stroke-width="1"/>
+    <line x1="460" y1="488" x2="460" y2="493" stroke="#333333" stroke-width="1"/>
+    <line x1="540" y1="488" x2="540" y2="493" stroke="#333333" stroke-width="1"/>
+    <line x1="620" y1="488" x2="620" y2="493" stroke="#333333" stroke-width="1"/>
+    <line x1="700" y1="488" x2="700" y2="493" stroke="#333333" stroke-width="1"/>
+    <text x="300" y="507" font-size="11" fill="#555555" text-anchor="middle">0</text>
+    <text x="380" y="507" font-size="11" fill="#555555" text-anchor="middle">10</text>
+    <text x="460" y="507" font-size="11" fill="#555555" text-anchor="middle">20</text>
+    <text x="540" y="507" font-size="11" fill="#555555" text-anchor="middle">30</text>
+    <text x="620" y="507" font-size="11" fill="#555555" text-anchor="middle">40</text>
+    <text x="700" y="507" font-size="11" fill="#555555" text-anchor="middle">50</text>
+    <text x="500" y="525" font-size="10.5" fill="#666666" text-anchor="middle">Cumulative time (%)</text>
 
     <!-- footnotes -->
-    <text x="40" y="532" font-size="8.5" fill="#888888">* Target for the custom GEMV kernel: decode runs at M = 1, so only 1 of the 32 tile rows carries data.</text>
-    <text x="40" y="546" font-size="8.5" fill="#888888">hipprof instrumentation inflates short kernels; relative shares are reliable, absolute times are not.</text>
+    <text x="44" y="549" font-size="11" fill="#888888">* Target for the custom GEMV kernel: decode runs at M = 1, so only 1 of the 32 tile rows carries data.</text>
+    <text x="44" y="563" font-size="11" fill="#888888">hipprof instrumentation inflates short kernels; relative shares are reliable, absolute times are not.</text>
   </g>
 </svg>

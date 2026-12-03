@@ -1,100 +1,100 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 402" width="900" height="402" role="img" aria-label="On gate_up, rocBLAS at M=1 reaches 56% of peak, a custom Triton kernel reaches 93%, and padding the input to M=2 makes rocBLAS itself reach 100%">
-  <rect width="900" height="402" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 432" width="900" height="432" role="img" aria-label="On gate_up, rocBLAS at M=1 reaches 56 percent of peak, a custom Triton kernel reaches 93 percent, and padding the input to M=2 makes rocBLAS itself reach 100 percent">
+  <rect width="900" height="432" fill="#ffffff"/>
   <g font-family="'Helvetica Neue', Helvetica, Arial, sans-serif">
 
     <!-- Title -->
-    <text x="40" y="26" font-size="15.5" font-weight="600" fill="#111111">Padding beats a custom kernel on gate_up</text>
-    <text x="40" y="44" font-size="9" fill="#666666">Random weights, bf16, 50 iters after 10 warmups · % of peak = achieved / 1246 GB/s (measured, not the 1600 nominal)</text>
+    <text x="44" y="34" font-size="17" font-weight="600" fill="#111111">Padding beats a custom kernel on gate_up</text>
+    <text x="44" y="54" font-size="11" fill="#666666">Random weights, bf16, 50 iters after 10 warmups · % of peak = achieved / 1246 GB/s (measured, not the 1600 nominal)</text>
 
     <!-- ============ Panel (a) ============ -->
-    <text x="40" y="72" font-size="10" font-weight="700" fill="#111111">(a)</text>
-    <text x="66" y="72" font-size="9.5" fill="#333333">gate_up 34816×5120, three implementations</text>
+    <text x="44" y="82" font-size="13" font-weight="700" fill="#111111">(a)</text>
+    <text x="73" y="82" font-size="12.5" fill="#333333">gate_up 34816×5120, three implementations</text>
 
     <!-- grid -->
-    <line x1="50" y1="96" x2="430" y2="96" stroke="#999999" stroke-width="1" stroke-dasharray="2,3"/>
-    <line x1="50" y1="152.1" x2="430" y2="152.1" stroke="#e5e5e5" stroke-width="1" stroke-dasharray="3,3"/>
-    <line x1="50" y1="208.1" x2="430" y2="208.1" stroke="#e5e5e5" stroke-width="1" stroke-dasharray="3,3"/>
-    <line x1="50" y1="264.1" x2="430" y2="264.1" stroke="#e5e5e5" stroke-width="1" stroke-dasharray="3,3"/>
-    <line x1="50" y1="320" x2="430" y2="320" stroke="#333333" stroke-width="1"/>
+    <line x1="56" y1="107.1" x2="430" y2="107.1" stroke="#999999" stroke-width="1" stroke-dasharray="2,3"/>
+    <line x1="56" y1="162.8" x2="430" y2="162.8" stroke="#e5e5e5" stroke-width="1" stroke-dasharray="3,3"/>
+    <line x1="56" y1="218.6" x2="430" y2="218.6" stroke="#e5e5e5" stroke-width="1" stroke-dasharray="3,3"/>
+    <line x1="56" y1="274.3" x2="430" y2="274.3" stroke="#e5e5e5" stroke-width="1" stroke-dasharray="3,3"/>
+    <line x1="56" y1="330" x2="430" y2="330" stroke="#333333" stroke-width="1"/>
 
     <!-- y ticks -->
-    <text x="44" y="99" font-size="8.5" fill="#555555" text-anchor="end">100</text>
-    <text x="44" y="155.1" font-size="8.5" fill="#555555" text-anchor="end">75</text>
-    <text x="44" y="211.1" font-size="8.5" fill="#555555" text-anchor="end">50</text>
-    <text x="44" y="267.1" font-size="8.5" fill="#555555" text-anchor="end">25</text>
-    <text x="44" y="323" font-size="8.5" fill="#555555" text-anchor="end">0</text>
-    <text x="434" y="99" font-size="8" fill="#888888">peak</text>
-    <text x="24" y="210" font-size="8.5" fill="#666666" text-anchor="middle" transform="rotate(-90 24 210)">% of peak</text>
+    <text x="50" y="111" font-size="11" fill="#555555" text-anchor="end">100</text>
+    <text x="50" y="166.8" font-size="11" fill="#555555" text-anchor="end">75</text>
+    <text x="50" y="222.6" font-size="11" fill="#555555" text-anchor="end">50</text>
+    <text x="50" y="278.3" font-size="11" fill="#555555" text-anchor="end">25</text>
+    <text x="50" y="334" font-size="11" fill="#555555" text-anchor="end">0</text>
+    <text x="434" y="111" font-size="10" fill="#888888">peak</text>
+    <text x="26" y="218" font-size="10.5" fill="#666666" text-anchor="middle" transform="rotate(-90 26 218)">% of peak</text>
 
     <!-- bar 1: rocBLAS M=1 -->
-    <rect x="75" y="194.5" width="60" height="125.5" fill="#0072B2"/>
-    <text x="105" y="188" font-size="9.5" font-weight="600" fill="#0072B2" text-anchor="middle">56.1</text>
+    <rect x="95" y="205" width="76" height="125" fill="#0072B2"/>
+    <text x="133" y="196" font-size="14" font-weight="600" fill="#0072B2" text-anchor="middle">56.1</text>
 
     <!-- bar 2: Triton -->
-    <rect x="195" y="111.9" width="60" height="208.1" fill="#E69F00"/>
-    <text x="225" y="105" font-size="9.5" font-weight="600" fill="#a16a00" text-anchor="middle">93.0</text>
+    <rect x="207" y="122.7" width="76" height="207.3" fill="#E69F00"/>
+    <text x="245" y="113.7" font-size="14" font-weight="600" fill="#a16a00" text-anchor="middle">93.0</text>
 
     <!-- bar 3: rocBLAS pad2 -->
-    <rect x="315" y="96" width="60" height="224" fill="#009E73"/>
-    <text x="345" y="89" font-size="9.5" font-weight="600" fill="#00694e" text-anchor="middle">100.1</text>
+    <rect x="319" y="106.9" width="76" height="223.1" fill="#009E73"/>
+    <text x="357" y="97.9" font-size="14" font-weight="600" fill="#00694e" text-anchor="middle">100.1</text>
 
     <!-- x labels -->
-    <text x="105" y="336" font-size="9" fill="#333333" text-anchor="middle">rocBLAS</text>
-    <text x="105" y="348" font-size="8.5" fill="#888888" text-anchor="middle">M = 1</text>
-    <text x="225" y="336" font-size="9" fill="#333333" text-anchor="middle">custom Triton</text>
-    <text x="225" y="348" font-size="8.5" fill="#888888" text-anchor="middle">hand-written</text>
-    <text x="345" y="336" font-size="9" fill="#333333" text-anchor="middle">rocBLAS</text>
-    <text x="345" y="348" font-size="8.5" fill="#00694e" text-anchor="middle">padded to M = 2  ← adopted</text>
+    <text x="133" y="350" font-size="12" fill="#333333" text-anchor="middle">rocBLAS</text>
+    <text x="133" y="366" font-size="10.5" fill="#888888" text-anchor="middle">M = 1</text>
+    <text x="245" y="350" font-size="12" fill="#333333" text-anchor="middle">custom Triton</text>
+    <text x="245" y="366" font-size="10.5" fill="#888888" text-anchor="middle">hand-written</text>
+    <text x="357" y="350" font-size="12" fill="#333333" text-anchor="middle">rocBLAS</text>
+    <text x="357" y="366" font-size="10.5" fill="#00694e" text-anchor="middle">padded to M = 2 ← adopted</text>
 
     <!-- ============ Panel (b) ============ -->
-    <text x="490" y="72" font-size="10" font-weight="700" fill="#111111">(b)</text>
-    <text x="516" y="72" font-size="9.5" fill="#333333">rocBLAS on gate_up: bandwidth vs batch size</text>
+    <text x="490" y="82" font-size="13" font-weight="700" fill="#111111">(b)</text>
+    <text x="518" y="82" font-size="12.5" fill="#333333">rocBLAS on gate_up: bandwidth vs batch size</text>
 
     <!-- grid -->
-    <line x1="500" y1="85" x2="845" y2="85" stroke="#dddddd" stroke-width="1" stroke-dasharray="3,3"/>
-    <line x1="500" y1="106.4" x2="845" y2="106.4" stroke="#999999" stroke-width="1" stroke-dasharray="2,3"/>
-    <line x1="500" y1="202.5" x2="845" y2="202.5" stroke="#e5e5e5" stroke-width="1" stroke-dasharray="3,3"/>
-    <line x1="500" y1="320" x2="845" y2="320" stroke="#333333" stroke-width="1"/>
+    <line x1="500" y1="96" x2="856" y2="96" stroke="#dddddd" stroke-width="1" stroke-dasharray="3,3"/>
+    <line x1="500" y1="117.3" x2="856" y2="117.3" stroke="#999999" stroke-width="1" stroke-dasharray="2,3"/>
+    <line x1="500" y1="223.6" x2="856" y2="223.6" stroke="#e5e5e5" stroke-width="1" stroke-dasharray="3,3"/>
+    <line x1="500" y1="330" x2="856" y2="330" stroke="#333333" stroke-width="1"/>
 
     <!-- y ticks -->
-    <text x="494" y="88" font-size="8.5" fill="#555555" text-anchor="end">110</text>
-    <text x="494" y="205.5" font-size="8.5" fill="#555555" text-anchor="end">50</text>
-    <text x="494" y="323" font-size="8.5" fill="#555555" text-anchor="end">0</text>
-    <text x="848" y="109" font-size="8" fill="#888888">100</text>
+    <text x="494" y="100" font-size="11" fill="#555555" text-anchor="end">110</text>
+    <text x="494" y="227.6" font-size="11" fill="#555555" text-anchor="end">50</text>
+    <text x="494" y="334" font-size="11" fill="#555555" text-anchor="end">0</text>
+    <text x="860" y="112" font-size="10" fill="#888888">100</text>
 
     <!-- path split marker -->
-    <line x1="529" y1="85" x2="529" y2="320" stroke="#cccccc" stroke-width="1" stroke-dasharray="2,3"/>
-    <text x="504" y="92" font-size="8" fill="#888888">GEMV</text>
-    <text x="536" y="92" font-size="8" fill="#888888">GEMM</text>
+    <line x1="529.7" y1="96" x2="529.7" y2="330" stroke="#cccccc" stroke-width="1" stroke-dasharray="2,3"/>
+    <text x="504" y="106" font-size="9.5" fill="#888888">GEMV</text>
+    <text x="536" y="106" font-size="9.5" fill="#888888">GEMM</text>
 
     <!-- curve -->
-    <polyline points="500,200.2 557.5,103.8 615,121.1 672.5,121.1 730,122.4 787.5,132.9 845,163.6"
-              fill="none" stroke="#0072B2" stroke-width="1.8"/>
-    <circle cx="500" cy="200.2" r="3.2" fill="#0072B2"/>
-    <circle cx="557.5" cy="103.8" r="3.2" fill="#0072B2"/>
-    <circle cx="615" cy="121.1" r="3.2" fill="#0072B2"/>
-    <circle cx="672.5" cy="121.1" r="3.2" fill="#0072B2"/>
-    <circle cx="730" cy="122.4" r="3.2" fill="#0072B2"/>
-    <circle cx="787.5" cy="132.9" r="3.2" fill="#0072B2"/>
-    <circle cx="845" cy="163.6" r="3.2" fill="#0072B2"/>
+    <polyline points="500,210.7 559.3,114.8 618.7,132.0 678,132.0 737.3,133.3 796.7,143.6 856,174.3"
+              fill="none" stroke="#0072B2" stroke-width="2"/>
+    <circle cx="500" cy="210.7" r="4" fill="#0072B2"/>
+    <circle cx="559.3" cy="114.8" r="4" fill="#0072B2"/>
+    <circle cx="618.7" cy="132.0" r="4" fill="#0072B2"/>
+    <circle cx="678" cy="132.0" r="4" fill="#0072B2"/>
+    <circle cx="737.3" cy="133.3" r="4" fill="#0072B2"/>
+    <circle cx="796.7" cy="143.6" r="4" fill="#0072B2"/>
+    <circle cx="856" cy="174.3" r="4" fill="#0072B2"/>
 
     <!-- annotations -->
-    <text x="500" y="217" font-size="8.5" fill="#0072B2" font-weight="600" text-anchor="middle">56.1</text>
-    <text x="572" y="98" font-size="8.5" fill="#0072B2" font-weight="600">101.2</text>
-    <text x="845" y="180" font-size="8.5" fill="#888888" text-anchor="middle">73.2</text>
+    <text x="512" y="226" font-size="11.5" fill="#0072B2" font-weight="600">56.1</text>
+    <text x="574" y="111" font-size="11.5" fill="#0072B2" font-weight="600">101.2</text>
+    <text x="856" y="192" font-size="11.5" fill="#888888" text-anchor="middle">73.2</text>
 
     <!-- x labels -->
-    <text x="500" y="336" font-size="9" fill="#555555" text-anchor="middle">1</text>
-    <text x="557.5" y="336" font-size="9" fill="#555555" text-anchor="middle">2</text>
-    <text x="615" y="336" font-size="9" fill="#555555" text-anchor="middle">4</text>
-    <text x="672.5" y="336" font-size="9" fill="#555555" text-anchor="middle">8</text>
-    <text x="730" y="336" font-size="9" fill="#555555" text-anchor="middle">16</text>
-    <text x="787.5" y="336" font-size="9" fill="#555555" text-anchor="middle">32</text>
-    <text x="845" y="336" font-size="9" fill="#555555" text-anchor="middle">64</text>
-    <text x="672.5" y="352" font-size="8.5" fill="#666666" text-anchor="middle">M (tokens per call, log scale)</text>
+    <text x="500" y="350" font-size="11.5" fill="#555555" text-anchor="middle">1</text>
+    <text x="559.3" y="350" font-size="11.5" fill="#555555" text-anchor="middle">2</text>
+    <text x="618.7" y="350" font-size="11.5" fill="#555555" text-anchor="middle">4</text>
+    <text x="678" y="350" font-size="11.5" fill="#555555" text-anchor="middle">8</text>
+    <text x="737.3" y="350" font-size="11.5" fill="#555555" text-anchor="middle">16</text>
+    <text x="796.7" y="350" font-size="11.5" fill="#555555" text-anchor="middle">32</text>
+    <text x="856" y="350" font-size="11.5" fill="#555555" text-anchor="middle">64</text>
+    <text x="678" y="368" font-size="10.5" fill="#666666" text-anchor="middle">M (tokens per call, log scale)</text>
 
-    <!-- footnote -->
-    <text x="40" y="378" font-size="8.5" fill="#888888">rocBLAS at M=1 takes a dedicated GEMV path and reaches 56%; padding the input to 2 rows switches it to the GEMM path, hitting the theoretical lower bound.</text>
-    <text x="40" y="392" font-size="8.5" fill="#888888">down_proj (22.3% of bytes) is already at 94.9% with rocBLAS and is left untouched — the custom kernel loses 2.9% there.</text>
+    <!-- footnotes -->
+    <text x="44" y="402" font-size="11" fill="#888888">rocBLAS at M=1 takes a dedicated GEMV path and reaches 56%; padding the input to 2 rows switches it to the GEMM path, hitting the theoretical bound.</text>
+    <text x="44" y="418" font-size="11" fill="#888888">down_proj (22.3% of bytes) is already at 94.9% with rocBLAS and is left untouched — the custom kernel loses 2.9% there.</text>
   </g>
 </svg>
