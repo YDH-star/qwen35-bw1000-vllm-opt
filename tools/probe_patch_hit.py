@@ -21,7 +21,11 @@
     python tools/probe_patch_hit.py
 """
 
+import os
 import sys
+
+# 允许从任意目录执行：把项目根加入 sys.path，才能 import kernels.*
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import torch
 
