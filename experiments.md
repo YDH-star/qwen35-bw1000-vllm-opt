@@ -11,7 +11,7 @@
 | [E02](#e02--enforce-eager-的-launch-开销) | 12-03 | kernel launch 开销是次因 | **✅ 采纳**，1.51× |
 | [E03](#e03--全注意力后端对比) | 计划 | attention 后端影响 16 层全注意力 | 计划 |
 | [E04](#e04--线性注意力实现对比) | 12-03 | 48 层线性注意力是更大的瓶颈 | **❌ 证伪**，仅占 3%（见 E06） |
-| [E05](#e05--手写-split-k-gemv) | 计划 | 手写 GEMV 能逼近 85% of peak BW | 计划 |
+| [E05](#e05--手写-split-k-gemv) | 12-03 起 | 手写 GEMV 能逼近 85% of peak BW | **进行中** |
 | [E06](#e06--decode-阶段算子耗时分解) | 12-03 | GEMM 占大头，线性注意力可能有隐藏开销 | **✅ 完成**，GEMM 65% / 逐元素 30% / 线性 3% |
 
 固定 workload：`bench/bench.py`，三场景（decode_256 / decode_512 / prefill_2k），
@@ -198,10 +198,8 @@ grep -oE '"cudagraph_mode":[^,]*' <日志>     # 期望 PIECEWISE，不是 NONE
 
 ### 结果 / 结论
 
-**已由 E06 证伪。** 算子分解显示线性注意力（`chunk_fwd` + `fused_recurrent` +
-`_causal_conv1d_update` + `chunk_scaled_dot_kkt` 等）合计仅占 **约 3%**，
-vLLM 内置的 Triton 实现（`vllm/model_executor/layers/fla/ops/`）效率足够，
-不值得再投入。本条关闭。
+**未开始。** E06 显示全注意力只有 16 层、线性注意力合计仅占 3%，所以这一条的
+理论上限收益很小（< 5%），优先级排在 GEMV 之后。
 
 ---
 
@@ -225,7 +223,10 @@ vLLM 内置的 Triton 实现（`vllm/model_executor/layers/fla/ops/`）效率足
 
 ### 结果 / 结论
 
-待测。
+**已由 E06 证伪并关闭。** 算子分解显示线性注意力（`chunk_fwd_kernel_o` 1.2% +
+`fused_recurrent_gated_delta_rule` 0.7% + `_causal_conv1d_update` 0.3% +
+`chunk_scaled_dot_kkt` 0.3% 等）合计仅占 **约 3%**。vLLM 内置的 Triton 实现
+（`vllm/model_executor/layers/fla/ops/`）效率已经足够，不满足"差异 > 15%"的采纳判据。
 
 ---
 
@@ -263,7 +264,8 @@ decode 阶段 M=1 的 GEMV 是纯带宽受限，通用库（rocBLAS/Tensile）�
 
 ### 结果 / 结论
 
-待做。
+**进行中。** 前置条件已满足：E06 确认 GEMM 占 65%、`32×16×4` 那个 tile 占 14.7%
+且调用 10.7 万次。下一步先摸清它对应的真实 `(M, N, K)`，再动手写 kernel。
 
 
 ---

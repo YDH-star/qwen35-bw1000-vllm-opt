@@ -8,7 +8,6 @@
 
 # 日志与临时产物
 *.log
-logs/
 output/
 *.csv.tmp
 

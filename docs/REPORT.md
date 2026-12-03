@@ -301,6 +301,26 @@ EOF
 
 **这个数字独立于推理性能**，记录在案是为了避免"启动慢"被误认为"推理慢"。
 
+### 6.5 DCU 上的 kernel 级 profiling
+
+`torch.profiler` 在 DTK 26.04 上只能拿到 runtime API —— 导出的 Chrome trace 仅 57 个事件，
+唯一的 GPU 事件是 `hipDeviceSynchronize`，**没有 kernel 级数据**。Kineto 的 HIP 后端
+在这个版本上不完整。
+
+可用的工具是 DTK 自带的 `hipprof`（在 `/opt/dtk/bin/`，没有进 PATH）：
+
+```bash
+hipprof --hip-trace --stats -o logs/hipprof/hipprof \
+  python tools/profile_offline.py --out logs/profile --rounds 10 --no-torch-prof
+```
+
+两点限制：`--stats` 只输出聚合统计、不生成 trace（数据量可控）；**不支持 attach 到已有
+进程**，只能包住命令启动，所以必须离线跑一次模型加载。
+
+**口径**：插桩采集会给每个 kernel 加 begin/end 记录开销，小 kernel 被高估得最厉害
+（本项目里 `vectorized_elementwise` 平均 254 µs，明显偏离实际）。
+**占比可信，绝对耗时不可信。**
+
 ---
 
 ## 7. 结论
@@ -311,14 +331,17 @@ EOF
 2. 建立 roofline 模型，把优化目标从"感觉"变成"带宽利用率百分比"
 3. 定位并修复硬件降频问题，获得 1.96× 吞吐提升（20.8% → 40.9% 带宽利用率）
 4. 开启图执行，再获 1.51×（40.9% → 61.6%），累计 2.96×
-5. 沉淀 4 类可复用的问题排查方法（§6）
+5. 用 `hipprof` 抓出 decode 算子分布：GEMM 65% / 逐元素 30% / 线性注意力 3%，
+   否掉了"48 层线性注意力是大头"的假设，把优化靶子收敛到 `32×16×4` 这一个 tile（14.7%）
+6. 沉淀 5 类可复用的问题排查方法（§6）
 
 ### 7.2 尚未完成
 
-1. profiler 抓算子耗时分布（当前 70.4 ms/token 与理论下限 43.3 ms 的 27 ms 差距在哪）
-2. 算子级后端对比（计划）
-3. 手写 split-K GEMV（计划）
-4. 投机解码（`Qwen3_5MTP` 已在 registry 中确认可用）
+1. 算子级后端对比：GEMM 后端、16 层全注意力的 attention 后端（计划）
+2. 手写 split-K GEMV：靶子是占 14.7% 的 `32×16×4`，先摸清真实 `(M, N, K)`（进行中）
+3. 逐元素算子融合：占 30%（插桩放大后真实约 15–20%），需先拆清 `vectorized_elementwise`（计划）
+4. 投机解码：`Qwen3_5MTP` 已在 registry 中确认可用（计划）
+5. KV cache 容量定位：实测 2.98 万 token，比显存账少约 6.7 GiB（计划）
 
 ### 7.3 方法论小结
 

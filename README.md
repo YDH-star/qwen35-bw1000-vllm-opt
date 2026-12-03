@@ -10,7 +10,7 @@
 在单张国产海光 DCU（BW1000 / gfx936 / 64 GB HBM2E）上用 vLLM 部署 Qwen3.5-27B 全量 BF16 权重，
 以 roofline 建模定位瓶颈，逐层优化到算子级。
 
-> 项目进行中：已完成 Stage 0（环境）与 Stage 1（跑通），Stage 2 度量进行中。
+> 项目进行中：Stage 0–2 已完成（环境、跑通、度量），当前进入算子优化阶段。
 > 下表的数字都是实测的，没做的部分标成计划。
 
 ---
@@ -338,11 +338,12 @@ PyTorch 2.10.x →  torch 2.10.0+das...           →  只能装 *.torch2100
 
 - [x] 环境搭建 + 模型跑通（Stage 0 / 1）
 - [x] 开 CUDA Graph + torch.compile（1.51×，带宽利用率 40.9% → 61.6%）
-- [ ] 定位 KV cache 仅 2.98 万 token 的原因（视觉编码器占约 6.7 GiB？）
-- [ ] 算子后端对比矩阵（GEMM / attention / 线性注意力）
-- [ ] 手写 split-K GEMV，目标 ≥85% of peak BW
+- [x] 抓 decode 算子分布，收敛优化靶子（GEMM 65% / 逐元素 30% / 线性注意力 3%）
+- [ ] 手写 split-K GEMV，打 `32×16×4` 那 14.7%，目标 ≥85% of peak BW
+- [ ] 逐元素算子融合（30%，插桩放大后真实约 15–20%）
+- [ ] attention 后端对比（仅 16 层，上限 < 5%）
 - [ ] 投机解码（registry 中已确认有 `Qwen3_5MTP`）
-- [ ] 完整性能报告与收益归因
+- [ ] 定位 KV cache 仅 2.98 万 token 的原因（视觉编码器占约 6.7 GiB？）
 
 ---
 
