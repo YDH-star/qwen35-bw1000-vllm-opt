@@ -93,6 +93,8 @@ def main():
     ap.add_argument("--max-tokens", type=int, default=64)
     ap.add_argument("--rounds", type=int, default=10)
     ap.add_argument("--eager", action="store_true", help="用 eager 模式（默认开图）")
+    ap.add_argument("--no-torch-prof", action="store_true",
+                    help="跳过 torch.profiler（DCU 上抓不到 kernel，用 hipprof 包住时打开）")
     args = ap.parse_args()
 
     os.environ.setdefault("HIP_VISIBLE_DEVICES", "0")
@@ -127,6 +129,17 @@ def main():
         llm.generate([prompt], sp)
 
     print(f"[3/4] 抓取 {args.rounds} 轮 decode ...")
+
+    if args.no_torch_prof:
+        print("      跳过 torch.profiler（由 hipprof 采集）")
+        t0 = time.time()
+        for _ in range(args.rounds):
+            llm.generate([prompt], sp)
+        dt = time.time() - t0
+        print(f"      {args.rounds} 轮耗时 {dt:.1f}s（{dt/args.rounds*1000:.0f} ms/轮）")
+        print("[4/4] 跳过解析，看 hipprof 输出的 .hipkernel.csv")
+        return
+
     from torch.profiler import ProfilerActivity, profile
 
     with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]) as prof:
