@@ -20,6 +20,9 @@
 
 判定标准：% of peak 的分母用实测单向带宽 1246 GB/s（见 tools/check_env.py），
 不用标称 1600。
+
+除 rocBLAS / Triton 之外，还测了 **pad M 到 2 或 4** 的做法：把输入复制成多行
+喂给 rocBLAS，算完只取第一行。目的是绕开 rocBLAS 在 M=1 时的低效 GEMV 分支。
 """
 
 import argparse
@@ -130,6 +133,18 @@ def bench(fn, iters=50, warmup=10):
     return start.elapsed_time(end) / iters  # ms
 
 
+def run_pad(W, x, xpad):
+    """把 M=1 的输入复制到 xpad（M 行），走 rocBLAS 的 GEMM 分支，只取第一行。
+
+    rocBLAS 在 M=1 时会选一条专门的 GEMV 分支，带宽只有峰值的一半左右；
+    M>=2 切回 GEMM 分支后直接拉满。这里把重复行喂进去，算完丢掉第二行。
+    代价是多算一份结果（算力本来闲置），收益是访存效率翻倍。
+    """
+    xpad[0:1].copy_(x)
+    out = torch.nn.functional.linear(xpad, W)
+    return out[0:1]
+
+
 def run_triton_sum(W, x, y, block_n, block_k, num_warps):
     N, K = W.shape
     grid = (triton.cdiv(N, block_n),)
@@ -184,7 +199,17 @@ def main():
 
         # --- rocBLAS baseline ---
         t = bench(lambda: torch.nn.functional.linear(x, W), args.iters)
-        rows.append(("rocBLAS", "F.linear", t, None))
+        rows.append(("rocBLAS", "F.linear M=1", t, None))
+
+        # --- pad M 到 2 / 4：绕开 M=1 的 GEMV 分支 ---
+        for pad_to in (2, 4):
+            xpad = torch.empty(pad_to, K, dtype=torch.bfloat16, device="cuda")
+            if pad_to > 1:
+                xpad[1:].zero_()
+            run_pad(W, x, xpad)
+            err = (run_pad(W, x, xpad).float() - ref.float()).abs().max().item()
+            t = bench(lambda: run_pad(W, x, xpad), args.iters)
+            rows.append((f"rocBLAS+pad{pad_to}", f"F.linear M={pad_to}", t, err))
 
         # --- Triton 扫描 ---
         best = None
