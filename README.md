@@ -219,6 +219,8 @@ python bench/bench.py bench/result.csv
 ├── experiments.md            实验台账：假设 → 判据 → 结果 → 结论
 ├── bench/
 │   └── bench.py              标准压测（3 场景 × 3 次取中位数）
+├── kernels/
+│   └── gemv_bench.py         standalone GEMV bench（rocBLAS vs Triton，随机权重）
 ├── scripts/
 │   ├── env.sh                环境变量（代理用占位符，密码不入库）
 │   ├── serve.sh              服务管理 start|stop|logs|status|wait|verify
