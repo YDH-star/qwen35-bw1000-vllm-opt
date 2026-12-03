@@ -1,13 +1,28 @@
 # 日志目录
 
-运行期产物，不入库（`.gitignore` 已排除 `logs/*`，仅保留本文件）。
+## 规则
 
-| 文件 | 来源 |
+**原始 `.log` 一律不入库。**
+
+| 项 | 处理 |
 |---|---|
-| `serve_eager.log` | `bash scripts/serve.sh start eager` |
-| `serve_graph.log` | `bash scripts/serve.sh start graph` |
-| `profile_*.log` | `python tools/profile_offline.py` |
-| `hipprof.log` | `hipprof ... > logs/hipprof.log` |
-| `hipprof.hipkernel.csv` | hipprof 输出的 kernel 统计，可入库做对比 |
+| 原始日志 | 留在实例和本地，不进仓库 |
+| 结构化数据 | 提取后写进 `docs/runs.md` |
+| 本目录 | 只保留这个说明文件 |
 
-清理：`rm -f logs/*.log`（`.db` 和 `.csv` 建议保留，体积小且是分析依据）
+## 为什么
+
+第一次冷启动的日志 46 MB，几乎全是 tqdm 进度条；热启动只有 20 KB。
+真正有信息量的只有几十行：加载耗时、KV cache 容量、patch 是否命中、报错堆栈。
+
+这些已经按实验编号整理进 `docs/runs.md`，比翻原始日志快得多。
+
+## 归档前脱敏
+
+如果要把某段日志贴进文档，先替换这三类：
+
+| 类型 | 替换为 |
+|---|---|
+| 实例 ID（`crdnotebook-<数字>`） | `<instance>` |
+| 内网 IP（10.x / 172.x / 192.x） | `<host-ip>` |
+| 平台用户名 | `<user>` |

@@ -35,6 +35,6 @@ Thumbs.db
 *.tar.gz
 *.zip
 
-# 运行日志（保留目录说明）
+# 运行日志：一律不入库；提取后的结构化数据见 docs/runs.md
 logs/*
 !logs/README.md
