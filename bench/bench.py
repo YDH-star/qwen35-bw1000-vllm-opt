@@ -43,11 +43,25 @@ def once(prompt, max_tokens):
     return time.perf_counter() - t0, data["usage"]
 
 
+def warmup():
+    """预热两条路径：短 prompt 走 decode，长 prompt 走 prefill。
+
+    不预热的话首次请求会带上编译/图捕获开销。实测 prefill_2k 首次 13.95s、
+    后两次 4.76s，差 194%，会把中位数拉偏。
+    """
+    print("--- 预热（不计入结果）---")
+    t1, _ = once("介绍一下你自己", 32)
+    t2, _ = once("人工智能是研究如何让机器模拟人类智能的学科。" * 200, 8)
+    print(f"    decode 路径 {t1:.2f}s / prefill 路径 {t2:.2f}s\n")
+
+
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else "result.csv"
     parent = os.path.dirname(os.path.abspath(out))
     if parent:
         os.makedirs(parent, exist_ok=True)
+
+    warmup()
 
     print(f"{'case':12s} {'run':>3s} {'sec':>8s} {'in':>5s} {'out':>5s} {'tok/s':>7s}")
     rows = []

@@ -1,0 +1,4 @@
+case,median_sec,prompt_tokens,completion_tokens,tok_per_s
+decode_256,18.100,18,256,14.14
+decode_512,36.029,23,512,14.21
+prefill_2k,4.763,1005,64,13.44

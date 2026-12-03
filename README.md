@@ -19,14 +19,14 @@
 
 | 指标 | Baseline | 当前 | 天花板 |
 |---|---|---|---|
-| **decode 吞吐** | 4.8 tok/s | **9.4 tok/s** | 23.1 tok/s |
-| 256 token 端到端耗时 | 53.24 s | **27.23 s** | — |
-| **带宽利用率** | 20.8% | **40.9%** | 100% |
+| **decode 吞吐** | 4.8 tok/s | **14.2 tok/s** | 23.1 tok/s |
+| 256 token 端到端耗时 | 53.24 s | **18.10 s** | — |
+| **带宽利用率** | 20.8% | **61.6%** | 100% |
 | KV cache 容量（实测） | 29,792 token | 同左 | — |
 | 权重加载 | 988 s | 同左 | — |
 
-**当前配置**：`hy-smi --setperflevel high` + vLLM 0.18.1 + `--enforce-eager` + TP=1。
-相对 baseline 提升 1.96×，靠的是一条命令，没有改代码。
+**当前配置**：`hy-smi --setperflevel high` + 去掉 `--enforce-eager` 开 CUDA Graph + TP=1。
+相对 baseline 提升 2.96×，其中 1.96× 来自一条 `hy-smi` 命令，1.51× 来自改启动参数，都没有动模型代码。
 
 > **指标口径声明**
 >
@@ -69,7 +69,7 @@
 
 | 层 | 手段 | 是否改模型代码 | 状态 |
 |---|---|---|---|
-| 一 · 硬件与框架配置 | 频率策略、Graph、调度参数 | 否 | 进行中 |
+| 一 · 硬件与框架配置 | 频率策略、Graph、调度参数 | 否 | 2/3 完成（频率、图） |
 | 二 · 算子后端替换 | GEMM / attention / 线性注意力换实现 | 否 | 计划 |
 | 三 · 手写 kernel | split-K GEMV 替换通用库 | 是 | 计划 |
 
@@ -78,7 +78,7 @@
 | 档 | 改动 | 收益 | 机制 |
 |---|---|---|---|
 | 1 | **`hy-smi --setperflevel high`** | 4.8 → **9.4 tok/s**（1.96×） | 卡初始为 `Perf=manual`，动态降频；带宽 20.8% → 40.9% |
-| 2 | 去掉 `--enforce-eager`，开 CUDA Graph | **待重测**（首次测量因服务未真正重启而失效，数据作废） | 见「已知问题 3」，eager 会同时禁用 compile 和图 |
+| 2 | 去掉 `--enforce-eager`，开 CUDA Graph | 9.4 → **14.2 tok/s**（1.51×） | 图执行消掉每 token 约 36 ms 的 kernel launch 调度开销 |
 
 第 1 档排在最前，是因为 `hy-smi` 显示功耗只有 82 W，而功耗上限是 1000 W。卡没跑满频的时候去调 kernel，测出来的数据没有意义。
 
@@ -311,7 +311,7 @@ PyTorch 2.10.x →  torch 2.10.0+das...           →  只能装 *.torch2100
 ## Roadmap
 
 - [x] 环境搭建 + 模型跑通（Stage 0 / 1）
-- [ ] 开 CUDA Graph + torch.compile（首次测量因服务未重启而失效，待重跑）
+- [x] 开 CUDA Graph + torch.compile（1.51×，带宽利用率 40.9% → 61.6%）
 - [ ] 定位 KV cache 仅 2.98 万 token 的原因（视觉编码器占约 6.7 GiB？）
 - [ ] 算子后端对比矩阵（GEMM / attention / 线性注意力）
 - [ ] 手写 split-K GEMV，目标 ≥85% of peak BW

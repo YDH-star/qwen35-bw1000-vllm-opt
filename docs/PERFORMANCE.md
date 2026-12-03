@@ -97,7 +97,7 @@ hy-smi --showclocks
 |---|---|---|---|---|
 | — | Baseline（`Perf=manual` + eager） | 4.8 | 20.8% | 1.00× |
 | 1 | `hy-smi --setperflevel high` | **9.4** | **40.9%** | **1.96×** |
-| 2 | 去 eager + CUDA Graph | 待测 | — | — |
+| 2 | 去 eager + CUDA Graph | **14.2** | **61.6%** | **2.96×** |
 
 ### 3.2 第一档：频率策略（已采纳）
 
@@ -124,19 +124,39 @@ hy-smi --setperflevel high
 这一档单独列出来，是因为它改变的不只是数字。如果跳过它直接去调 kernel，
 之后测出来的差异里都混着频率抖动，分不清是改动带来的还是卡在降频。
 
-### 3.3 第二档：图执行（进行中）
+### 3.3 第二档：图执行（已采纳）
 
-**改动**：去掉 `--enforce-eager`，加图捕获尺寸限制。
+**改动**：去掉 `--enforce-eager`，开启 torch.compile 与 CUDA Graph。
 
 ```bash
---compilation-config '{"cudagraph_capture_sizes":[1,2,4,8]}'
+--compilation-config '{"cudagraph_mode":"piecewise","cudagraph_capture_sizes":[1,2,4,8]}'
 ```
 
-**为什么限制捕获尺寸**：默认会捕获几十种 batch size，启动时间多 10 分钟以上；
-本项目单卡低并发，只需捕获 1/2/4/8。
+两个参数缺一不可：`cudagraph_mode` 不写默认是 `NONE`，此时 `capture_sizes` 空转。
+限制捕获尺寸是因为默认会捕获几十种 batch size，启动多花 10 分钟以上；
+单卡低并发只需 1/2/4/8 四档。
 
-**预期依据**：27B × 64 层，每层数十个算子，decode 每 token 数千次 kernel launch。
-每次 launch 5–20 µs，合计可达数十毫秒 —— 与当前 106 ms/token 的量级可比。
+**数据**：
+
+| 场景 | B1（eager） | **B2（图执行）** | 变化 |
+|---|---|---|---|
+| decode_256 | 27.23 s | **18.10 s** | −33.5% |
+| decode_512 | 54.24 s | **36.03 s** | −33.6% |
+| prefill_2k | 7.00 s | **4.76 s** | −32.0% |
+
+| 项 | B1 | B2 | 变化 |
+|---|---|---|---|
+| 每 token 耗时 | 106 ms | **70.4 ms** | −36 ms |
+| tok/s | 9.4 | **14.2** | +51% |
+| 有效带宽 | 509 GB/s | **767 GB/s** | +51% |
+| 带宽利用率 | 40.9% | **61.6%** | +20.7 pt |
+
+**机制**：27B × 64 层，decode 每 token 要发起数千次 kernel launch。eager 模式下每次
+launch 都由 Python 逐个发出，累计约 36 ms；图执行把这批 kernel 一次性录制再重放，
+这部分开销基本消失。
+
+**剩余差距**：70.4 ms vs 理论下限 43.3 ms，还有约 27 ms。这部分不在调度层，
+要用 profiler 看算子内部效率（见 §4.3）。
 
 ---
 
@@ -157,9 +177,9 @@ hy-smi --setperflevel high
 
 ### 4.2 当前差距的构成
 
-当前 106 ms/token，理想值 54 GB ÷ 1.6 TB/s = 33.8 ms/token。
+当前 70.4 ms/token，理想值 54 GB ÷ 1246 GB/s = 43.3 ms/token。
 
-差距 ≈ 72 ms，可能来源（按怀疑强度排序）：
+差距 ≈ 27 ms，可能来源（按怀疑强度排序）：
 
 | 来源 | 估算 | 状态 |
 |---|---|---|
