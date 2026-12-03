@@ -14,7 +14,7 @@ export no_proxy="localhost,127.0.0.1,::1,10.0.0.0/8"
 # 路径
 export MODEL_PATH=/root/private_data/SothisAI/model/Aihub/Qwen3.5-27B/main/Qwen3.5-27B
 export PROJ=/root/private_data/proj2
-export LOG_DIR=/root/private_data/logs
+export LOG_DIR="$PROJ/logs"
 
 mkdir -p "$LOG_DIR"
 
