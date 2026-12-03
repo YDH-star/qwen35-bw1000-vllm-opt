@@ -41,14 +41,27 @@ def main():
     print(f"初始统计: {vp._stats}\n")
 
     torch.manual_seed(0)
+    # disable_tp=True 跳过 TP 组初始化（否则要 init_distributed_environment）
     try:
         layer = MergedColumnParallelLinear(
             input_size=5120,
             output_sizes=[17408, 17408],   # gate + up 合并成 34816
             bias=False,
+            disable_tp=True,
         )
-    except TypeError as ex:
-        sys.exit(f"构造 MergedColumnParallelLinear 失败: {ex}\n（签名可能变了，先看源码）")
+    except TypeError:
+        # 老版本没有 disable_tp，退回到手动初始化 TP
+        from vllm.distributed import (
+            init_distributed_environment,
+            initialize_model_parallel,
+        )
+        init_distributed_environment(world_size=1, rank=0, local_rank=0)
+        initialize_model_parallel(tensor_model_parallel_size=1)
+        layer = MergedColumnParallelLinear(
+            input_size=5120,
+            output_sizes=[17408, 17408],
+            bias=False,
+        )
 
     layer = layer.cuda().to(torch.bfloat16)
     print(f"层权重 shape: {tuple(layer.weight.shape)}")
