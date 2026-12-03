@@ -296,6 +296,8 @@ hipprof --hip-trace --stats -o logs/hipprof/hipprof \
 
 10 轮 decode（每轮 64 token）+ 1 次 prefill，共 98 种 kernel、总耗时 83.7 s。
 
+![decode 阶段算子耗时分布](docs/images/kernel_breakdown.svg)
+
 **按类别汇总**：
 
 | 类别 | 占比 | 主要 kernel |
@@ -332,7 +334,7 @@ hipprof --hip-trace --stats -o logs/hipprof/hipprof \
 
 3. **逐元素占 30%，是第二大项，但被插桩放大了。**
    `vectorized_elementwise_kernel` 平均每次 254 µs，这个数不现实 —— hipprof 是插桩采集，
-   每个 kernel 都要记 begin/end，**小 kernel 被高估得最厉害**。真实占比估计 15~20%。
+   每个 kernel 都要记 begin/end，**小 kernel 被高估得最厉害**。真实占比估计 15–20%。
    即使打折，仍是算子融合的靶子。
 
 **选 A（GEMM）先做**：靶子唯一（`MT32x16x4`）、调用次数和 tile 尺寸都可查、收益易量化。

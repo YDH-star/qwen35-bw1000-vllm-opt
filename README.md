@@ -101,6 +101,8 @@
 
 用 DTK 自带的 `hipprof` 抓 decode 阶段的 kernel 分布（10 轮 × 64 token，98 种 kernel）：
 
+![decode 阶段算子耗时分布](docs/images/kernel_breakdown.svg)
+
 | 类别 | 占比 | 主要 kernel |
 |---|---|---|
 | **GEMM** | **65%** | `MT64x32x32` 43.9% / `MT32x16x4` 14.7% |
@@ -115,7 +117,7 @@
 2. **GEMM 的 tile 选得不对。** decode 时 M=1，却在用 32×16 和 64×32 的 tile，
    行方向利用率只有 1/32。这是 `MT32x16x4` 那 14.7% 的直接成因。
 3. **逐元素 30% 被插桩放大。** hipprof 给每个 kernel 加 begin/end 开销，小 kernel 被高估，
-   真实约 15~20%。即使打折，也是算子融合的靶子。
+   真实约 15–20%。即使打折，也是算子融合的靶子。
 
 完整表和口径说明见 [docs/PERFORMANCE.md](docs/PERFORMANCE.md) §4.3。
 
@@ -354,13 +356,6 @@ PyTorch 2.10.x →  torch 2.10.0+das...           →  只能装 *.torch2100
 }
 ```
 
-模型权重遵循 Qwen 原始许可。代码采用 MIT License。
+模型权重遵循 Qwen 原始许可。
 
----
 
-## 相关项目
-
-- **项目一**：海光 DCU 上的 U-Net 遥感语义分割 —— 视觉负载，数据管线 + 精度 + 推理加速
-- **项目三**：从零实现推理框架 —— 调度 + 内存管理 + 图执行
-
-三个项目分别覆盖 CV 负载、LLM 负载和框架底层。

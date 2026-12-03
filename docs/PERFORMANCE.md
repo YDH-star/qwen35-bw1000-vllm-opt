@@ -202,6 +202,8 @@ hipprof --hip-trace --stats -o logs/hipprof/hipprof \
 
 10 轮 decode（每轮 64 token），98 种 kernel，总耗时 83.7 s。
 
+![decode 阶段算子耗时分布](images/kernel_breakdown.svg)
+
 | 类别 | 占比 | 说明 |
 |---|---|---|
 | **GEMM（rocBLAS）** | **≈ 65%** | 4 个 tile 变体合计 |
@@ -225,7 +227,7 @@ decode 时 M=1，却使用 32×16 及以上的 tile —— 行方向利用率只
 
 1. 线性注意力仅 3%，E04 假设证伪，排除
 2. GEMM 65% 且 tile 偏大，手写 GEMV 有明确空间
-3. 逐元素 30%（被插桩放大，真实约 15~20%），是算子融合的靶子
+3. 逐元素 30%（被插桩放大，真实约 15–20%），是算子融合的靶子
 
 > ⚠️ **数据口径**：hipprof 是插桩采集，每个 kernel 都有 begin/end 记录开销，
 > **小 kernel 被高估得最厉害**（`vectorized_elementwise` 平均 254 µs，明显偏离实际）。

@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 670" width="900" height="670" role="img" aria-label="Qwen3.5-27B decode 阶段算子耗时分布：GEMM 65%，逐元素 30%，线性注意力 3%">
+  <rect width="900" height="670" fill="#ffffff"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Hiragino Sans GB', sans-serif">
+
+    <!-- 标题 -->
+    <text x="40" y="42" font-size="20" font-weight="600" fill="#0f172a">Decode 阶段算子耗时分布</text>
+    <text x="40" y="66" font-size="11.5" fill="#64748b">Qwen3.5-27B · BW1000 · hipprof 采集 10 轮 decode（每轮 64 token）· 98 种 kernel · 累计 83.7 s</text>
+    <line x1="40" y1="84" x2="860" y2="84" stroke="#e2e8f0" stroke-width="1"/>
+
+    <!-- Panel A 类别聚合 -->
+    <text x="40" y="112" font-size="12" font-weight="600" fill="#334155">按类别聚合</text>
+
+    <rect x="40" y="122" width="533" height="42" fill="#2563eb"/>
+    <rect x="573" y="122" width="246" height="42" fill="#f59e0b"/>
+    <rect x="819" y="122" width="24.6" height="42" fill="#10b981"/>
+    <rect x="843.6" y="122" width="16.4" height="42" fill="#cbd5e1"/>
+
+    <text x="306" y="149" font-size="14" font-weight="600" fill="#ffffff" text-anchor="middle">GEMM 65.0%</text>
+    <text x="696" y="149" font-size="13" font-weight="600" fill="#7c2d12" text-anchor="middle">逐元素 30.0%</text>
+
+    <!-- 图例 -->
+    <rect x="40" y="178" width="10" height="10" fill="#2563eb"/>
+    <text x="56" y="187" font-size="11.5" fill="#334155">GEMM（rocBLAS）65.0%</text>
+
+    <rect x="265" y="178" width="10" height="10" fill="#f59e0b"/>
+    <text x="281" y="187" font-size="11.5" fill="#334155">逐元素 / 融合 30.0%</text>
+
+    <rect x="460" y="178" width="10" height="10" fill="#10b981"/>
+    <text x="476" y="187" font-size="11.5" fill="#334155">线性注意力 3.0%</text>
+
+    <rect x="620" y="178" width="10" height="10" fill="#cbd5e1"/>
+    <text x="636" y="187" font-size="11.5" fill="#334155">其他 2.0%</text>
+
+    <line x1="40" y1="204" x2="860" y2="204" stroke="#e2e8f0" stroke-width="1"/>
+
+    <!-- Panel B Top 10 -->
+    <text x="40" y="228" font-size="12" font-weight="600" fill="#334155">Top 10 kernel</text>
+    <text x="860" y="228" font-size="10.5" fill="#94a3b8" text-anchor="end">条形长度 = 占总耗时比例（线性刻度）</text>
+
+    <!-- row 0 : MT64x32x32 43.9% -->
+    <rect x="32" y="244" width="836" height="36" fill="#f8fafc"/>
+    <circle cx="44" cy="255" r="3.5" fill="#2563eb"/>
+    <text x="56" y="259" font-size="11.5" fill="#1e293b">rocBLAS GEMM MT64×32×32</text>
+    <rect x="300" y="246" width="340" height="18" fill="#2563eb"/>
+    <text x="706" y="259" font-size="11.5" font-weight="600" fill="#0f172a" text-anchor="end">43.9%</text>
+    <text x="860" y="259" font-size="11" fill="#94a3b8" text-anchor="end">91,952 次</text>
+
+    <!-- row 1 : elementwise 27.2% -->
+    <circle cx="44" cy="294" r="3.5" fill="#f59e0b"/>
+    <text x="56" y="298" font-size="11.5" fill="#1e293b">vectorized_elementwise_kernel</text>
+    <rect x="300" y="285" width="211" height="18" fill="#f59e0b"/>
+    <text x="706" y="298" font-size="11.5" font-weight="600" fill="#0f172a" text-anchor="end">27.2%</text>
+    <text x="860" y="298" font-size="11" fill="#94a3b8" text-anchor="end">89,545 次</text>
+
+    <!-- row 2 : MT32x16x4 14.7% 靶子 -->
+    <rect x="32" y="322" width="836" height="36" fill="#f8fafc"/>
+    <rect x="32" y="322" width="836" height="36" fill="none" stroke="#fecaca" stroke-width="1"/>
+    <circle cx="44" cy="333" r="3.5" fill="#ef4444"/>
+    <text x="56" y="337" font-size="11.5" font-weight="600" fill="#1e293b">rocBLAS GEMM MT32×16×4</text>
+    <rect x="300" y="324" width="114" height="18" fill="#2563eb"/>
+    <rect x="299" y="323" width="116" height="20" fill="none" stroke="#ef4444" stroke-width="1.5"/>
+    <text x="424" y="337" font-size="10.5" font-weight="600" fill="#ef4444">← 手写 GEMV 的靶子</text>
+    <text x="706" y="337" font-size="11.5" font-weight="600" fill="#0f172a" text-anchor="end">14.7%</text>
+    <text x="860" y="337" font-size="11" fill="#94a3b8" text-anchor="end">107,264 次</text>
+
+    <!-- row 3 : MT128x32x32 3.6% -->
+    <circle cx="44" cy="372" r="3.5" fill="#2563eb"/>
+    <text x="56" y="376" font-size="11.5" fill="#1e293b">rocBLAS GEMM MT128×32×32</text>
+    <rect x="300" y="363" width="28" height="18" fill="#2563eb"/>
+    <text x="706" y="376" font-size="11.5" font-weight="600" fill="#0f172a" text-anchor="end">3.6%</text>
+    <text x="860" y="376" font-size="11" fill="#94a3b8" text-anchor="end">13,136 次</text>
+
+    <!-- row 4 : chunk_fwd_kernel_o 1.2% -->
+    <rect x="32" y="400" width="836" height="36" fill="#f8fafc"/>
+    <circle cx="44" cy="411" r="3.5" fill="#10b981"/>
+    <text x="56" y="415" font-size="11.5" fill="#1e293b">chunk_fwd_kernel_o（线性注意力 prefill）</text>
+    <rect x="300" y="402" width="10" height="18" fill="#10b981"/>
+    <text x="706" y="415" font-size="11.5" font-weight="600" fill="#0f172a" text-anchor="end">1.2%</text>
+    <text x="860" y="415" font-size="11" fill="#94a3b8" text-anchor="end">62,939 次</text>
+
+    <!-- row 5 : MT256x256x16 1.1% -->
+    <circle cx="44" cy="450" r="3.5" fill="#2563eb"/>
+    <text x="56" y="454" font-size="11.5" fill="#1e293b">rocBLAS GEMM MT256×256×16（prefill）</text>
+    <rect x="300" y="441" width="9" height="18" fill="#2563eb"/>
+    <text x="706" y="454" font-size="11.5" font-weight="600" fill="#0f172a" text-anchor="end">1.1%</text>
+    <text x="860" y="454" font-size="11" fill="#94a3b8" text-anchor="end">128 次</text>
+
+    <!-- row 6 : MT32x32x32 0.8% -->
+    <rect x="32" y="478" width="836" height="36" fill="#f8fafc"/>
+    <circle cx="44" cy="489" r="3.5" fill="#2563eb"/>
+    <text x="56" y="493" font-size="11.5" fill="#1e293b">rocBLAS GEMM MT32×32×32</text>
+    <rect x="300" y="480" width="6" height="18" fill="#2563eb"/>
+    <text x="706" y="493" font-size="11.5" font-weight="600" fill="#0f172a" text-anchor="end">0.8%</text>
+    <text x="860" y="493" font-size="11" fill="#94a3b8" text-anchor="end">39,408 次</text>
+
+    <!-- row 7 : fused_recurrent 0.7% -->
+    <circle cx="44" cy="528" r="3.5" fill="#10b981"/>
+    <text x="56" y="532" font-size="11.5" fill="#1e293b">fused_recurrent_gated_delta_rule</text>
+    <rect x="300" y="519" width="6" height="18" fill="#10b981"/>
+    <text x="706" y="532" font-size="11.5" font-weight="600" fill="#0f172a" text-anchor="end">0.7%</text>
+    <text x="860" y="532" font-size="11" fill="#94a3b8" text-anchor="end">39,504 次</text>
+
+    <!-- row 8 : triton_per_fused_1 0.6% -->
+    <rect x="32" y="556" width="836" height="36" fill="#f8fafc"/>
+    <circle cx="44" cy="567" r="3.5" fill="#f59e0b"/>
+    <text x="56" y="571" font-size="11.5" fill="#1e293b">triton_per_fused_1（RMSNorm 族）</text>
+    <rect x="300" y="558" width="6" height="18" fill="#f59e0b"/>
+    <text x="706" y="571" font-size="11.5" font-weight="600" fill="#0f172a" text-anchor="end">0.6%</text>
+    <text x="860" y="571" font-size="11" fill="#94a3b8" text-anchor="end">40,464 次</text>
+
+    <!-- row 9 : MT256x256x16 #2 0.5% -->
+    <circle cx="44" cy="606" r="3.5" fill="#2563eb"/>
+    <text x="56" y="610" font-size="11.5" fill="#1e293b">rocBLAS GEMM MT256×256×16 #2</text>
+    <rect x="300" y="597" width="6" height="18" fill="#2563eb"/>
+    <text x="706" y="610" font-size="11.5" font-weight="600" fill="#0f172a" text-anchor="end">0.5%</text>
+    <text x="860" y="610" font-size="11" fill="#94a3b8" text-anchor="end">128 次</text>
+
+    <line x1="40" y1="630" x2="860" y2="630" stroke="#e2e8f0" stroke-width="1"/>
+
+    <text x="40" y="651" font-size="10.5" fill="#94a3b8">前 3 项合计 85.8%，其余 95 种 kernel 合计 14.2%。hipprof 为插桩采集，小 kernel 耗时被放大，占比可信、绝对值偏高。</text>
+  </g>
+</svg>
