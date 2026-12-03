@@ -15,6 +15,7 @@
 | [E06](#e06--decode-阶段算子耗时分解) | 12-03 | GEMM 占大头，线性注意力可能有隐藏开销 | **✅ 完成**，GEMM 65% / 逐元素 30% / 线性 3% |
 | [E07](#e07--每-token-的-gemv-全景普查) | 12-03 | 需要 shape 才能定位优化目标 | **✅ 完成**，305 次/token、50.04 GiB，MLP 占 66.8% |
 | [E08](#e08--手写-gemv-的可行性standalone-预验证) | 12-03 | 手写 GEMV 能逼近 85% of peak BW | **✅ pad M=2 达 100.1%**，不写 kernel |
+| [E09](#e09--pad-m2-的端到端验证负结果) | 12-03 | pad M=2 能让端到端 +25% | **⚠️ 无效**，待查调用形状 |
 
 固定 workload：`bench/bench.py`，三场景（decode_256 / decode_512 / prefill_2k），
 `temperature=0`、`enable_thinking=false`，保证输出长度可复现。
@@ -478,6 +479,65 @@ E07 把靶子收敛到 MLP 的两个 GEMV（66.8% 的权重字节）。在改 vL
 
 手写 kernel 的产出仍然保留（`kernels/gemv_bench.py` 里的实现达到 93.0%），
 但它在这个 case 里不能作为最终方案 —— 报告里会如实写这个对比。
+
+---
+
+## E09 · pad M=2 的端到端验证（负结果）
+
+### 假设
+
+E08 在裸 rocBLAS 上验证了 pad M=2 能到 100% of peak。把它接进 vLLM 的
+`UnquantizedLinearMethod.apply`，端到端应该从 14.2 提到 17 左右。
+
+### 判据
+
+decode 吞吐提升 **> 10%** 采纳；**< 5%** 则判定无效，转向别的优化。
+
+### 方法
+
+`kernels/vllm_patch.py` 替换 `UnquantizedLinearMethod.apply`：当 `x.shape[0] == 1`
+且权重是 `(34816, 5120)` 时，把输入复制成 2 行、算完取第一行。
+用 `scripts/serve_patched.py` 启动，参数与 B2 完全一致（只多一层 patch）。
+
+### 结果
+
+| 场景 | B1（eager） | B2（graph） | **B3a（eager + pad）** | 变化 vs B1 |
+|---|---|---|---|---|
+| decode_256 | 9.40 | 14.14 | **9.08** | −3.4% |
+| decode_512 | 9.44 | 14.21 | **9.16** | −3.0% |
+| prefill_2k | 9.14 | 13.44 | **8.87** | −3.0% |
+
+**关键观察**：`prefill_2k` 的 M=1005，patch 根本不触发，但它同样慢了 3%。
+说明这 3% 是环境波动，不是 pad 引入的开销。
+
+**所以准确结论是：pad 没有带来可测量的收益，不能判定为"变慢了"。**
+
+### 诊断链
+
+| 步骤 | 验证 | 结果 |
+|---|---|---|
+| 1 | vLLM 内部 M=2 是否也快 | ✅ `apply` / `F.linear` / `matmul` 三条路径一致：M=1 56%，M=2 101% |
+| 2 | dispatch 是否有特殊实现 | ❌ `dispatch_unquantized_gemm() -> default_unquantized_gemm` |
+| 3 | patch 挂载位置是否正确 | ✅ `ColumnParallelLinear.forward` 里就是 `self.quant_method.apply(self, input_, bias)` |
+| 4 | patch 实际被调用多少次 | ⚠️ 未知。日志只有一个「命中」 |
+
+前三条全部排除，问题只在第 4 条。
+
+### 结论
+
+**暂不采纳，但也不关闭。** 尚未证伪，因为 pad 的前提（M=2 更快）已经被三条路径证实，
+只是还没确认它在真实调用里被执行。
+
+待查项（明天第一件事）：
+
+1. 在 patch 里打印前 5 次调用的 `x.shape` 和 `layer.weight.shape`
+2. 确认 `input_` 是 `(1, 5120)` 还是 `(1, 1, 5120)`
+3. 统计命中次数，和 64 层 × token 数对账
+
+如果确认形状不符，改判断条件即可；如果形状正确但次数很少，说明还有别的调用路径。
+
+**价值**：这次否证只花了 40 分钟，而且是在接入 Triton kernel 之前完成的。
+如果直接按 bench 结论去改 LinearMethod，会在两天后才发现同样的问题。
 
 ---
 

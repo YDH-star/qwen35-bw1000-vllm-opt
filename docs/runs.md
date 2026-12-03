@@ -20,7 +20,7 @@
 | B0 | R1 | 4.8 tok/s | — | — | `Perf=manual`，卡在降频档 |
 | B1 | R1 + `setperflevel high` | 9.4 | 9.44 | 9.14 | 无重启，只改硬件状态 |
 | B2 | R2 | 14.14 | 14.21 | 13.44 | 图执行，带宽利用率 61.6% |
-| B3a | R4 | 待填 | | | eager + pad，对照 B1 |
+| B3a | R4 | 9.08 | 9.16 | 8.87 | eager + pad，**无提升**（对照 B1 的 9.4） |
 
 ## 关键日志证据
 
@@ -36,6 +36,30 @@
 
 原因：`VLLM_COMPILE` 模式下 `torch.compile` 的缓存命中了上次未打 patch 时编译的图，
 `quant_method.apply` 在编译期只执行一次，回放时不再经过 Python 层。
+
+## 诊断记录
+
+### pad 为什么没生效（12-03 晚）
+
+B3a 没有提升，逐层排查：
+
+| 步骤 | 问题 | 结果 |
+|---|---|---|
+| 1 | vLLM 内部 M=2 是否也快？ | ✅ 是。`apply` / `F.linear` / `matmul` 三条路径完全一致，M=1 都是 56%，M=2 都是 101% |
+| 2 | dispatch 是否走了特殊实现？ | ❌ 没有。`dispatch_unquantized_gemm() -> default_unquantized_gemm` |
+| 3 | patch 挂的位置对不对？ | ✅ 对。`ColumnParallelLinear.forward` 里就是 `self.quant_method.apply(self, input_, bias)` |
+| 4 | patch 有没有被调用？ | ⚠️ **只打印过一次「命中」**，实际次数未知 |
+
+前三条都排除了，问题收敛到第 4 条：**真实调用中 `input_` 的形状和命中次数**。
+
+明天要做的：在 patch 里打印前 5 次调用的 `x.shape` 和 `layer.weight.shape`，重启后发一个请求，
+看 `input_` 到底是 `(1, 5120)` 还是 `(1, 1, 5120)` 之类的形状。
+
+### 一个额外的注意点
+
+`vllm_hcu` 的 `ModelWeightParameter` 在构造时会调 `get_tensor_model_parallel_rank()`，
+即使 `disable_tp=True` 也绕不过去。所以在离线脚本里手工构造 vLLM 的 linear 层不可行，
+要么初始化分布式环境，要么改成直接看源码。
 
 ## 指标口径
 
