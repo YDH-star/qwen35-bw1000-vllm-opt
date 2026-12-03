@@ -75,10 +75,37 @@ def classify(n, k):
     return "-"
 
 
+def resolve_model(explicit):
+    """依次尝试：显式参数 → 环境变量 → scripts/env.sh → 平台约定路径。
+
+    脚本单独运行时不会继承 `source scripts/env.sh` 的结果，所以自己解析一遍，
+    省掉"先 source 再跑"这个容易忘的步骤。
+    """
+    if explicit:
+        return explicit, "--model"
+    v = os.environ.get("MODEL_PATH")
+    if v:
+        return v, "环境变量 $MODEL_PATH"
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    envsh = os.path.join(here, "scripts", "env.sh")
+    if os.path.isfile(envsh):
+        with open(envsh, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith(("export MODEL_PATH=", "MODEL_PATH=")):
+                    v = line.split("=", 1)[1].strip().strip('"').strip("'")
+                    if v:
+                        return v, "scripts/env.sh"
+    guess = "/root/private_data/SothisAI/model/Aihub/Qwen3.5-27B/main/Qwen3.5-27B"
+    if os.path.isdir(guess):
+        return guess, "平台约定路径"
+    return None, None
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", default=os.environ.get("MODEL_PATH"),
-                    help="模型路径，默认取 $MODEL_PATH")
+    ap.add_argument("--model", default=None,
+                    help="模型路径；不给则依次尝试 $MODEL_PATH、scripts/env.sh、平台约定路径")
     ap.add_argument("--max-model-len", type=int, default=4096,
                     help="探测不需要大上下文，4096 足够（默认）")
     ap.add_argument("--gpu-mem", type=float, default=0.92)
@@ -86,8 +113,12 @@ def main():
     ap.add_argument("--out", default="logs/gemm_shapes.json")
     args = ap.parse_args()
 
+    args.model, src = resolve_model(args.model)
     if not args.model:
-        sys.exit("未指定模型路径：用 --model 或先 source scripts/env.sh")
+        sys.exit("找不到模型路径：用 --model 指定，或先 source scripts/env.sh")
+    if not os.path.isdir(args.model):
+        sys.exit(f"模型路径不存在：{args.model}")
+    print(f"[0/3] 模型路径（来源：{src}）\n      {args.model}")
 
     import torch
     import torch.nn.functional as F
