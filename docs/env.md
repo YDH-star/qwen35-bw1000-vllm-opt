@@ -182,6 +182,38 @@ ps -ef | grep -iE "vllm|enginecore" | grep -v grep | awk '{print $2}' | xargs -r
 **所有 % of peak 必须用 1246 做分母。** 用标称 1600 会把 decode 天花板算成 29.6 tok/s，
 实际只有 **23.1**，差 28% —— 所有百分比会系统性虚低，得出"还有 3 倍空间"的错误结论。
 
+### 7.10 DCU 上 torch.profiler 抓不到 kernel，用 hipprof
+
+`torch.profiler` 在 DTK 上只能拿到 `hipDeviceSynchronize` 一类 runtime API，
+**没有 kernel 级事件** —— 导出的 chrome trace 只有 57 个事件、0.0 MB。
+
+DTK 自带 profiler 在 `/opt/dtk/bin/`（未进 PATH）：
+
+| 工具 | 用途 |
+|---|---|
+| `hipprof` | 包住命令采集（**不支持 attach 到已有 PID**） |
+| `hipprof_ctrl` | 控制端 |
+
+只出统计、不生成 trace（数据量可控）：
+
+```bash
+hipprof --hip-trace --stats -o logs/hipprof/hipprof \
+  python tools/profile_offline.py --out logs/profile --rounds 10 --no-torch-prof
+```
+
+产物：
+
+| 文件 | 内容 |
+|---|---|
+| `hipprof.hipkernel.csv` | **kernel 统计**（Name/Calls/TotalDurationNs/AverageNs/Percentage） |
+| `hipprof.hiptrace.csv` | HIP API 统计 |
+| `hipprof.db` | SQLite，可用 `--db` 二次导出 |
+
+> **口径**：插桩采集会给每个 kernel 加 begin/end 开销，小 kernel 被高估得最厉害。
+> 占比可信，绝对耗时不可信。
+
+---
+
 ## 8. 权重加载耗时参考
 
 | 场景 | 耗时 |

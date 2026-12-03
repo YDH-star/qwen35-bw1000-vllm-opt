@@ -10,8 +10,9 @@
 | [E01](#e01--卡的频率策略是否限制带宽) | 12-02 | 卡的动态降频策略限制可用带宽 | **✅ 采纳**，1.96× |
 | [E02](#e02--enforce-eager-的-launch-开销) | 12-03 | kernel launch 开销是次因 | **✅ 采纳**，1.51× |
 | [E03](#e03--全注意力后端对比) | 计划 | attention 后端影响 16 层全注意力 | 计划 |
-| [E04](#e04--线性注意力实现对比) | 计划 | 48 层线性注意力是更大的瓶颈 | 计划 |
+| [E04](#e04--线性注意力实现对比) | 12-03 | 48 层线性注意力是更大的瓶颈 | **❌ 证伪**，仅占 3%（见 E06） |
 | [E05](#e05--手写-split-k-gemv) | 计划 | 手写 GEMV 能逼近 85% of peak BW | 计划 |
+| [E06](#e06--decode-阶段算子耗时分解) | 12-03 | GEMM 占大头，线性注意力可能有隐藏开销 | **✅ 完成**，GEMM 65% / 逐元素 30% / 线性 3% |
 
 固定 workload：`bench/bench.py`，三场景（decode_256 / decode_512 / prefill_2k），
 `temperature=0`、`enable_thinking=false`，保证输出长度可复现。
@@ -197,7 +198,10 @@ grep -oE '"cudagraph_mode":[^,]*' <日志>     # 期望 PIECEWISE，不是 NONE
 
 ### 结果 / 结论
 
-待测。
+**已由 E06 证伪。** 算子分解显示线性注意力（`chunk_fwd` + `fused_recurrent` +
+`_causal_conv1d_update` + `chunk_scaled_dot_kkt` 等）合计仅占 **约 3%**，
+vLLM 内置的 Triton 实现（`vllm/model_executor/layers/fla/ops/`）效率足够，
+不值得再投入。本条关闭。
 
 ---
 
@@ -260,6 +264,79 @@ decode 阶段 M=1 的 GEMV 是纯带宽受限，通用库（rocBLAS/Tensile）�
 ### 结果 / 结论
 
 待做。
+
+
+---
+
+## E06 · decode 阶段算子耗时分解
+
+### 假设
+
+decode 是访存受限，GEMM（权重投影）应占大头；48 层 Gated DeltaNet 的线性注意力
+因层数是全注意力的 3 倍，可能是隐藏瓶颈。
+
+### 判据
+
+- 某类算子占比 **> 20%** → 优先优化
+- 占比 **< 5%** → 排除，不再投入
+
+### 方法
+
+DCU 上 `torch.profiler` 抓不到 kernel（见 `docs/env.md` 7.10），改用 DTK 自带的 `hipprof`：
+
+```bash
+hipprof --hip-trace --stats -o logs/hipprof/hipprof \
+  python tools/profile_offline.py --out logs/profile --rounds 10 --no-torch-prof
+```
+
+`--stats` 只输出聚合统计、不生成 trace 文件，数据量可控。
+输出 `hipprof.hipkernel.csv`（kernel 级）和 `hipprof.hiptrace.csv`（HIP API 级）。
+
+### 结果
+
+10 轮 decode（每轮 64 token）+ 1 次 prefill，共 98 种 kernel、总耗时 83.7 s。
+
+**按类别汇总**：
+
+| 类别 | 占比 | 主要 kernel |
+|---|---|---|
+| **GEMM（rocBLAS）** | **≈ 65%** | MT64x32x32 43.9% / MT32x16x4 14.7% / MT128x32x32 3.6% |
+| **逐元素 / 融合算子** | **≈ 30%** | `vectorized_elementwise` 27.2% + 多个 `triton_*_fused_*` |
+| **线性注意力** | **≈ 3%** | `chunk_fwd_kernel_o` 1.2% / `fused_recurrent_*` 0.7% / `_causal_conv1d_update` 0.3% |
+| 其他 | ≈ 2% | memcpy、规约等 |
+
+**Top 10 kernel**：
+
+| kernel | 耗时(ms) | 占比 | 调用次数 |
+|---|---|---|---|
+| `Cijk_Alik_Bljk_BBH_MT64x32x32_...` | 36767.5 | 43.9% | 91,952 |
+| `vectorized_elementwise_kernel` | 22732.9 | 27.2% | 89,545 |
+| `Cijk_Alik_Bljk_BBH_MT32x16x4_...` | 12305.3 | 14.7% | 107,264 |
+| `Cijk_Alik_Bljk_BBH_MT128x32x32_...` | 2996.5 | 3.6% | 13,136 |
+| `chunk_fwd_kernel_o` | 1038.7 | 1.2% | 62,939 |
+| `Cijk_..._MT256x256x16_...` | 957.5 | 1.1% | 128 |
+| `Cijk_..._MT32x32x32_...` | 674.2 | 0.8% | 39,408 |
+| `fused_recurrent_gated_delta_rule_packed_decode_kernel` | 579.8 | 0.7% | 39,504 |
+| `triton_per_fused_1` | 504.5 | 0.6% | 40,464 |
+| `_causal_conv1d_update_kernel` | 217.5 | 0.3% | 39,504 |
+
+### 结论
+
+1. **线性注意力不是瓶颈（≈3%），E04 假设被证伪，排除。**
+   vLLM 内置的 Triton 实现（`vllm/model_executor/layers/fla/ops/`）效率已经够好，
+   不值得再投入。
+
+2. **GEMM 占 65%，且 tile 选得不对 —— 这是 M=1 的典型症状。**
+   decode 时 M=1，却用 `MT32x16x4` / `MT64x32x32` 这种面向大 M 的 tile，
+   行方向严重浪费。`MT32x16x4` 占 14.7%、调用 10.7 万次，**直接对口 Stage 4 的 GEMV**。
+
+3. **逐元素占 30%，是第二大项，但被插桩放大了。**
+   `vectorized_elementwise_kernel` 平均每次 254 µs，这个数不现实 —— hipprof 是插桩采集，
+   每个 kernel 都要记 begin/end，**小 kernel 被高估得最厉害**。真实占比估计 15~20%。
+   即使打折，仍是算子融合的靶子。
+
+**选 A（GEMM）先做**：靶子唯一（`MT32x16x4`）、调用次数和 tile 尺寸都可查、收益易量化。
+逐元素的 `vectorized_elementwise` 太笼统，要先能拆出具体算子。
 
 ---
 

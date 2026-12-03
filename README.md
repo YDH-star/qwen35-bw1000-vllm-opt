@@ -88,12 +88,36 @@
 |---|---|---|
 | GEMM | rocBLAS / hipBLASLt / Composable Kernel | 按 shape 扫描；M=1 时通用库 tile 策略浪费严重 |
 | 全注意力（16 层） | FlashAttention / Triton unified attention | `head_dim=256` 是否被支持 |
-| **线性注意力（48 层）** | `causal_conv1d` / `chunk_gated_delta_rule` 的不同实现 | **本模型独有瓶颈，层数是全注意力的 3 倍** |
+| 线性注意力（48 层） | `causal_conv1d` / `chunk_gated_delta_rule` 的不同实现 | **实测仅占 3%，已排除**（见下节） |
 
 ### 第三层 · 手写 kernel
 
 目标是 decode 阶段 M=1 的 GEMV。计划用 Triton 和 HIP 各写一版，做到接近 85% of peak bandwidth，
 并给出 M=1..64 的扫描曲线。M 变大之后手写实现大概率会输给通用库，这条曲线会照实画。
+
+---
+
+## 瓶颈在哪
+
+用 DTK 自带的 `hipprof` 抓 decode 阶段的 kernel 分布（10 轮 × 64 token，98 种 kernel）：
+
+| 类别 | 占比 | 主要 kernel |
+|---|---|---|
+| **GEMM** | **65%** | `MT64x32x32` 43.9% / `MT32x16x4` 14.7% |
+| **逐元素 / 融合** | **30%** | `vectorized_elementwise` 27.2% |
+| 线性注意力 | 3% | `chunk_fwd` 1.2% / `fused_recurrent` 0.7% |
+| 其他 | 2% | memcpy、规约 |
+
+三个判断：
+
+1. **线性注意力不是瓶颈。** 原本以为 48 层 Gated DeltaNet 是隐藏开销，数据否掉了 ——
+   vLLM 内置的 Triton 实现只占 3%。
+2. **GEMM 的 tile 选得不对。** decode 时 M=1，却在用 32×16 和 64×32 的 tile，
+   行方向利用率只有 1/32。这是 `MT32x16x4` 那 14.7% 的直接成因。
+3. **逐元素 30% 被插桩放大。** hipprof 给每个 kernel 加 begin/end 开销，小 kernel 被高估，
+   真实约 15~20%。即使打折，也是算子融合的靶子。
+
+完整表和口径说明见 [docs/PERFORMANCE.md](docs/PERFORMANCE.md) §4.3。
 
 ---
 

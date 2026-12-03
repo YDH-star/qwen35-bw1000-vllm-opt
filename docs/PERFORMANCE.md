@@ -191,11 +191,45 @@ launch 都由 Python 逐个发出，累计约 36 ms；图执行把这批 kernel 
 > 注意：33.8 ms 是**理论下限**，实际可达约 45–55 ms（对应 20–26 tok/s）。
 > 不能用「还差 3 倍」这样的表述，那是把物理极限当成工程目标。
 
-### 4.3 下一步测量计划
+### 4.3 算子耗时分解（已实测）
 
-1. `rocprofv3 --kernel-trace --stats` 抓 decode 阶段 kernel 耗时分布
-2. 硬件计数器确认访存受限（`MemUnitBusy` 高、`VALUUtilization` 低）
-3. 做出「算子耗时分解表」，作为 Stage 2 的正式交付物
+工具：DTK 自带的 `hipprof`（`torch.profiler` 在 DCU 上抓不到 kernel，见 `env.md` 7.10）。
+
+```bash
+hipprof --hip-trace --stats -o logs/hipprof/hipprof \
+  python tools/profile_offline.py --out logs/profile --rounds 10 --no-torch-prof
+```
+
+10 轮 decode（每轮 64 token），98 种 kernel，总耗时 83.7 s。
+
+| 类别 | 占比 | 说明 |
+|---|---|---|
+| **GEMM（rocBLAS）** | **≈ 65%** | 4 个 tile 变体合计 |
+| **逐元素 / 融合算子** | **≈ 30%** | `vectorized_elementwise` 27.2% 为主 |
+| **线性注意力** | **≈ 3%** | chunk + recurrent + conv1d |
+| 其他 | ≈ 2% | memcpy、规约 |
+
+**GEMM 的 tile 分布**（关键）：
+
+| kernel | tile | 占比 | 调用次数 |
+|---|---|---|---|
+| `MT64x32x32` | 64×32 | 43.9% | 91,952 |
+| `MT32x16x4` | **32×16** | 14.7% | 107,264 |
+| `MT128x32x32` | 128×32 | 3.6% | 13,136 |
+| `MT256x256x16` | 256×256 | 1.1% | 128（prefill） |
+
+decode 时 M=1，却使用 32×16 及以上的 tile —— 行方向利用率只有 1/32 到 1/64。
+**这是 `MT32x16x4` 那 14.7% 的直接成因，也是 Stage 4 手写 GEMV 的靶子。**
+
+**三个结论**：
+
+1. 线性注意力仅 3%，E04 假设证伪，排除
+2. GEMM 65% 且 tile 偏大，手写 GEMV 有明确空间
+3. 逐元素 30%（被插桩放大，真实约 15~20%），是算子融合的靶子
+
+> ⚠️ **数据口径**：hipprof 是插桩采集，每个 kernel 都有 begin/end 记录开销，
+> **小 kernel 被高估得最厉害**（`vectorized_elementwise` 平均 254 µs，明显偏离实际）。
+> 因此：**占比的相对关系可信，绝对耗时不可信**。
 
 ---
 
