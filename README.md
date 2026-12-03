@@ -143,6 +143,28 @@
 
 ---
 
+## 手写 GEMV 值不值得做
+
+写 kernel 之前先用随机权重把两个靶子各测一遍（`kernels/gemv_bench.py`，一轮几秒）：
+
+![GEMV 带宽对比](docs/images/gemv_bandwidth.svg)
+
+| 层 | 字节占比 | rocBLAS | Triton 最佳 | 结论 |
+|---|---|---|---|---|
+| gate_up 34816×5120 | 44.5% | 56.2% | **93.1%** | 值得做，+65.6% |
+| down 5120×17408 | 22.3% | **94.9%** | 92.1% | 不做，已经贴着峰值 |
+
+两个都是"大 GEMV"，行为却完全相反。N/K 比例不同导致 rocBLAS 选中了不同的 kernel：
+`gate_up` 是 N 大 K 短，M=1 时 tile 利用率只有一半；`down` 是 N 小 K 长，
+rocBLAS 的策略正好吃得开。
+
+**顺带发现一件可能比写 kernel 更省事的事**：rocBLAS 在 M=1 时走一条专门的 GEMV
+分支，带宽只有 56%；M=2 就切回 GEMM 分支，直接到 101%。把输入 pad 到 2 行
+（第二行随便填，结果丢掉）可能比手写 kernel 还快 —— 0.283 ms vs 0.307 ms。
+这条待验证，如果成立，`gate_up` 这一档可以不改一行 kernel 代码。
+
+---
+
 ## 环境
 
 | 项 | 版本 / 值 |
@@ -366,7 +388,8 @@ PyTorch 2.10.x →  torch 2.10.0+das...           →  只能装 *.torch2100
 - [x] 环境搭建 + 模型跑通（Stage 0 / 1）
 - [x] 开 CUDA Graph + torch.compile（1.51×，带宽利用率 40.9% → 61.6%）
 - [x] 抓 decode 算子分布，收敛优化靶子（GEMM 65% / 逐元素 30% / 线性注意力 3%）
-- [ ] 手写 split-K GEMV，打 `32×16×4` 那 14.7%，目标 ≥85% of peak BW
+- [x] 验证手写 GEMV 可行性：`gate_up` 93.1%（rocBLAS 56.2%），`down` 放弃
+- [ ] `gate_up` 接入：优先验证「pad M 到 2」能否省掉写 kernel
 - [ ] 逐元素算子融合（30%，插桩放大后真实约 15–20%）
 - [ ] attention 后端对比（仅 16 层，上限 < 5%）
 - [ ] 投机解码（registry 中已确认有 `Qwen3_5MTP`）
