@@ -14,7 +14,7 @@
 | [E05](#e05--手写-split-k-gemv) | 12-03 起 | 手写 GEMV 能逼近 85% of peak BW | **进行中** |
 | [E06](#e06--decode-阶段算子耗时分解) | 12-03 | GEMM 占大头，线性注意力可能有隐藏开销 | **✅ 完成**，GEMM 65% / 逐元素 30% / 线性 3% |
 | [E07](#e07--每-token-的-gemv-全景普查) | 12-03 | 需要 shape 才能定位优化目标 | **✅ 完成**，305 次/token、50.04 GiB，MLP 占 66.8% |
-| [E08](#e08--手写-gemv-的可行性standalone-预验证) | 12-03 | 手写 GEMV 能逼近 85% of peak BW | **✅ gate_up 93.1%**，down 放弃 |
+| [E08](#e08--手写-gemv-的可行性standalone-预验证) | 12-03 | 手写 GEMV 能逼近 85% of peak BW | **✅ pad M=2 达 100.1%**，不写 kernel |
 
 固定 workload：`bench/bench.py`，三场景（decode_256 / decode_512 / prefill_2k），
 `temperature=0`、`enable_thinking=false`，保证输出长度可复现。
@@ -434,8 +434,10 @@ E07 把靶子收敛到 MLP 的两个 GEMV（66.8% 的权重字节）。在改 vL
 
 | 实现 | 配置 | 耗时 | 带宽 | % of peak |
 |---|---|---|---|---|
-| rocBLAS | `F.linear` | 0.509 ms | 700 GB/s | 56.2% |
-| **Triton** | **BN=64 BK=512 w=4** | **0.307 ms** | **1159 GB/s** | **93.1%** |
+| rocBLAS | `F.linear` M=1 | 0.510 ms | 699 GB/s | 56.1% |
+| Triton | BN=64 BK=512 w=4 | 0.308 ms | 1158 GB/s | 93.0% |
+| rocBLAS + pad4 | `F.linear` M=4 | 0.310 ms | 1151 GB/s | 92.4% |
+| **rocBLAS + pad2** | **`F.linear` M=2** | **0.286 ms** | **1247 GB/s** | **100.1%** |
 
 **down (N=5120, K=17408, 170 MiB，理论下限 0.143 ms)**
 
@@ -461,21 +463,21 @@ E07 把靶子收敛到 MLP 的两个 GEMV（66.8% 的权重字节）。在改 vL
 
 ### 结论
 
-**只做 `gate_up`，放弃 `down`。**
+**最后没有写 kernel —— 最优解是 pad 一行。**
 
-1. `gate_up` 从 56.2% → 93.1%，单算子 +65.6%，满足判据
-2. `down` 的 rocBLAS 已到 94.9%，Triton 反而慢 2.9%，不满足判据
-3. split-K 和超大 tile 都不是正确方向，已排除
+1. **pad M 到 2 达到 0.286 ms，正好是理论下限**（356.5 MB ÷ 1246 GB/s = 0.286 ms）。
+   带宽 100.1%，没有进一步提升的空间了。
+2. **比手写 Triton 快 7%**（0.308 ms）。手写实现再优化也追不上，因为瓶颈根本不是
+   kernel 写法，而是 rocBLAS 选错了分支。
+3. **pad4 反而慢**（0.310 ms）—— 多算两行没有额外收益，M=2 是最优点。
+4. `down` 依然放弃：rocBLAS 94.9%，Triton 92.1%，pad 也救不了（它已经走对路径）。
 
-**下一步有两个选项，优先验证第二个：**
+**这条结论改变了 Stage 4 的性质**：原计划是"手写 kernel 替换矩阵乘"，
+实际做下来发现，`gate_up` 这一层的瓶颈是**库的启发式选错了 kernel**，
+不是"通用库实现得不够好"。一个 pad 操作拿到 1.78×，比手写 kernel 还快。
 
-| 方案 | 做法 | 预期 |
-|---|---|---|
-| A. 接入 Triton kernel | 0.307 ms，需要改 vLLM 的 LinearMethod | −40% 单算子 |
-| **B. pad M 到 2** | 不改 kernel，只把输入复制成 2 行 | **0.283 ms，比 A 还快** |
-
-B 如果成立，`gate_up` 这一档不需要写任何 kernel，只需要在调用处 pad 一行。
-先验证 B，不成立再做 A。
+手写 kernel 的产出仍然保留（`kernels/gemv_bench.py` 里的实现达到 93.0%），
+但它在这个 case 里不能作为最终方案 —— 报告里会如实写这个对比。
 
 ---
 
