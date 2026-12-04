@@ -27,6 +27,8 @@ rocBLAS 在 M=1 时选一条专门的 GEMV 分支，`gate_up`（34816×5120）�
 必须在 vLLM 引擎初始化之前 import，见 `scripts/serve_patched.py`。
 """
 
+import time
+
 import torch
 from vllm.model_executor.layers.linear import UnquantizedLinearMethod
 
@@ -40,6 +42,40 @@ PROBE_CALLS = 1000
 _orig_apply = UnquantizedLinearMethod.apply
 _stats = {"calls": 0, "hit": 0, "gate_calls": 0, "m_not1": 0}
 _seen = {}
+
+
+def _timing_probe(self, layer, x, bias):
+    """在真实调用现场对比 M=1 与 M=2 的耗时，并打印张量的内存特征。
+
+    目的：bench 里 M=2 能到 100% of peak，真实链路里却没有收益。
+    怀疑是内存布局差异 —— 打印 stride 和地址对齐就能看出来。
+    """
+    try:
+        torch.cuda.synchronize()
+        t0 = time.perf_counter()
+        for _ in range(20):
+            _orig_apply(self, layer, x, bias)
+        torch.cuda.synchronize()
+        t_m1 = (time.perf_counter() - t0) / 20 * 1e3
+
+        x2 = torch.empty(2, x.shape[1], dtype=x.dtype, device=x.device)
+        x2[0:1].copy_(x)
+        x2[1:].zero_()
+        torch.cuda.synchronize()
+        t0 = time.perf_counter()
+        for _ in range(20):
+            _orig_apply(self, layer, x2, bias)
+        torch.cuda.synchronize()
+        t_m2 = (time.perf_counter() - t0) / 20 * 1e3
+
+        print(
+            f"[pad-timing] M=1 {t_m1:.3f} ms | M=2 {t_m2:.3f} ms | "
+            f"x={tuple(x.shape)} stride={tuple(x.stride())} "
+            f"align256={x.data_ptr() % 256 == 0} contig={x.is_contiguous()}",
+            flush=True,
+        )
+    except Exception as ex:
+        print(f"[pad-timing] 采样失败: {str(ex)[:100]}", flush=True)
 
 
 def _patched_apply(self, layer, x, bias=None):
@@ -77,6 +113,8 @@ def _patched_apply(self, layer, x, bias=None):
             _stats["hit"] += 1
             if _stats["hit"] % 500 == 0:
                 print(f"[pad] 累计命中 {_stats['hit']}", flush=True)
+            if _stats["hit"] % 2000 == 0:
+                _timing_probe(self, layer, x, bias)
             return out[0:1]
 
         _stats["m_not1"] += 1
