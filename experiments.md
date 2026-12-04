@@ -15,7 +15,8 @@
 | [E06](#e06--decode-阶段算子耗时分解) | 12-03 | GEMM 占大头，线性注意力可能有隐藏开销 | **✅ 完成**，GEMM 65% / 逐元素 30% / 线性 3% |
 | [E07](#e07--每-token-的-gemv-全景普查) | 12-03 | 需要 shape 才能定位优化目标 | **✅ 完成**，305 次/token、50.04 GiB，MLP 占 66.8% |
 | [E08](#e08--手写-gemv-的可行性standalone-预验证) | 12-03 | 手写 GEMV 能逼近 85% of peak BW | **✅ pad M=2 达 100.1%**，不写 kernel |
-| [E09](#e09--pad-m2-的端到端验证负结果) | 12-03 | pad M=2 能让端到端 +25% | **❌ 不采纳**，真实链路里库不买账 |
+| [E09](#e09--pad-m2-的端到端验证负结果) | 12-03 | pad M=2 能让端到端 +25% | **⚠️ 收益真但被 Python 开销吃掉**，转 E10 |
+| [E10](#e10--图执行下的-pad进行中) | 12-04 | 图执行能兑现 pad 的 13.9 ms | 进行中 |
 
 固定 workload：`bench/bench.py`，三场景（decode_256 / decode_512 / prefill_2k），
 `temperature=0`、`enable_thinking=false`，保证输出长度可复现。
@@ -523,32 +524,97 @@ decode 吞吐提升 **> 10%** 采纳；**< 5%** 则判定无效，转向别的�
 
 前三条全部排除，问题只在第 4 条。
 
-### 结论（12-04 补测后更新）
+### 结论（12-04 现场计时后**修正**）
 
-**不采纳，本条关闭。**
+**本条的真正结论和第一版相反：库是买账的，pad 的收益是真的，只是被 Python 开销吃掉了。**
 
-12-04 重跑并加上 shape 诊断，日志确认：
+在真实调用现场（`UnquantizedLinearMethod.apply` 内部、真实权重、真实输入）连续采样 4 次：
 
-- 所有层 shape 与 E07 普查完全一致
-- patch 一直在工作：decode 阶段命中 500+ 次，prefill 正确跳过
-- B3b 复现 B3a：8.84 / 9.05 / 8.92，比 B1 低 6%
+| 采样 | M=1 | M=2 | 比值 |
+|---|---|---|---|
+| 1 | 0.513 ms | 0.286 ms | 1.79× |
+| 2 | 0.514 ms | 0.286 ms | 1.80× |
+| 3 | 0.489 ms | 0.285 ms | 1.72× |
+| 4 | 0.491 ms | 0.284 ms | 1.73× |
+| **平均** | **0.502 ms** | **0.285 ms** | **1.76×** |
 
-**真正的原因**：pad 之后的 linear 依然是 0.510 ms，没有切到快分支。
-多出来的 4 ms/token 正好等于 pad 的固定开销（62 µs × 64 次）。
+张量特征：`x=(1, 5120)`、`stride=(5120, 1)`、`contig=True`、`align256=True` —— 完全正常。
 
-bench 里 `torch.randn(2, 5120)` 能骗过 rocBLAS 的启发式，真实推理链路里骗不过 ——
-张量的内存布局（对齐、stride、来自哪个 kernel）和孤立张量不同，库的 M 判断不只看行数。
+**「内存布局导致库不买账」的假说被证伪。** M=2 确实跑到了 0.285 ms（理论下限 0.286 ms）。
 
-**这条结论的价值**：
-1. 否掉了一条看上去"零成本"的捷径，而且是在投入 Triton 接入之前
-2. 说明「bench 里快 N 倍」和「线上快 N 倍」之间，还隔着内存布局这一层
-3. 为下一步（Triton 接管）提供了明确的动机：**不要依赖库的启发式，自己控制 kernel**
+**那为什么端到端没有提升？** 重新算账：
 
-**遗留**：真实环境里 M=1 与 M=2 的 gate_up 耗时尚未直接测量（需要 patch 内计时）。
-如果这个数据有意义，再做。
+| 项 | 值 |
+|---|---|
+| kernel 层面的收益 | 0.217 ms × 64 层 = **−13.9 ms/token** |
+| B3b 实测 | 113 ms/token（比 B1 的 106 慢 7 ms） |
+| **pad 的额外开销** | **20.9 ms/token ≈ 326 µs/层** |
+
+326 µs/层是 `torch.empty(2, 5120)` + `copy_` + `zero_` + 三次 Python 属性访问 + slice 的代价。
+这个量级在 eager 模式下完全合理 —— B1 与 B2 相差 36 ms/token，那 36 ms 就是整条链路
+Python 逐个 launch 的开销，64 层分摊下来每层 0.56 ms。
+
+**所以 E09 的真实教训不是「库不买账」，而是：**
+
+> 在 eager 模式下，**Python 层加的任何操作都会被放大 64 倍**。
+> 一个在 kernel 层面值 13.9 ms 的优化，如果需要在 Python 里多做 4 个动作，
+> 净收益可以是负的。
+
+**下一步（E10）**：在**图执行**下重测。图捕获会把 `copy_`/`zero_` 一起录进去，
+回放时 Python 开销归零，只剩两个小 kernel。预期：
+
+```
+70.4 − 13.9 = 56.5 ms/token  →  17.7 tok/s
+```
+
+**这条实验的价值在于它演示了一个容易踩的坑**：用 eager 模式评估算法级优化，
+结论可能是反的。因为 eager 的瓶颈在 Python，而优化的收益在 kernel。
+
+**遗留**：eager 模式下 pad 的 Python 开销是推算值（20.9 ms），没有逐项拆解。
+不影响决策，不展开。
 
 **价值**：这次否证只花了 40 分钟，而且是在接入 Triton kernel 之前完成的。
 如果直接按 bench 结论去改 LinearMethod，会在两天后才发现同样的问题。
+
+---
+
+## E10 · 图执行下的 pad（进行中）
+
+### 假设
+
+E09 现场计时证明 pad 的 kernel 收益是真的（0.502 → 0.285 ms，13.9 ms/token），
+但在 eager 下被 20.9 ms 的 Python 开销吃掉。图执行会消除 Python 开销，收益应当兑现。
+
+### 判据
+
+- decode 吞吐 **≥ 17 tok/s**（B2 的 14.2 上 +20%）→ 采纳
+- **15–17** → 部分兑现，记录实际值
+- **≈ 14.2** → 图捕获没带上 pad，需要查捕获期执行路径
+
+### 方法
+
+清掉编译缓存让 patch 进入重新编译的图，其余参数与 B2 完全一致：
+
+```bash
+rm -rf ~/.cache/vllm
+
+nohup python scripts/serve_patched.py serve $MODEL_PATH \
+  --served-model-name qwen3.5-27b --dtype bfloat16 --tensor-parallel-size 1 \
+  --max-model-len 16384 --gpu-memory-utilization 0.92 --max-num-seqs 8 \
+  --limit-mm-per-prompt '{"image":0,"video":0}' --trust-remote-code \
+  --compilation-config '{"cudagraph_mode":"piecewise","cudagraph_capture_sizes":[1,2,4,8]}' \
+  --port 8000 > logs/serve_pad_graph2.log 2>&1 &
+```
+
+**必须清缓存** —— 上一次（R3）就是复用了未打 patch 时编译的图，patch 从未执行。
+
+### 结果
+
+待测。
+
+### 结论
+
+待填。
 
 ---
 

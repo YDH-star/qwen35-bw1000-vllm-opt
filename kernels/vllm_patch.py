@@ -1,42 +1,63 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""把 gate_up 的 M=1 GEMV 调用 pad 成 M=2，绕开 rocBLAS 的慢路径。
+"""gate_up（34816×5120）在 decode 阶段的加速补丁。
 
-背景（见 experiments.md E08 / E09）
------------------------------------
-rocBLAS 在 M=1 时选一条专门的 GEMV 分支，`gate_up`（34816×5120）上只跑到
-56% of peak；M=2 就切回 GEMM 分支，直接到 100%。实测：
+背景（见 experiments.md E07 / E08 / E09）
+-----------------------------------------
+这一层占 44.5% 的权重字节，M=1 时 rocBLAS 只有 56% of peak。两条路试过：
 
-    M=1   0.510 ms   56.1%
-    M=2   0.286 ms  100.1%   ← 等于理论下限
-    Triton 手写       0.308 ms   93.0%
+    pad 到 M=2      bench 100%  端到端无效（E09）—— 库在真实链路里不买账
+    Triton 自写     bench 93%   待验证（E10）
 
-所以最优解不是写 kernel，是把输入复制成 2 行喂进去，算完丢掉第二行。
+pad 失败的原因：库对 "M=2" 的判断不只看行数，还看 stride、对齐、张量来源。
+既然猜不透启发式，就自己接管这一层的 kernel。
 
-当前状态：端到端压测没有提升（9.08 vs 9.4），正在查原因。本版加入了诊断输出：
+三种后端，用环境变量 `GATEUP_BACKEND` 切换
+-------------------------------------------
+    pad      输入复制成 2 行（默认，实测 0.285 ms）
+    triton   用自己的 kernel 接管（0.308 ms，备选）
+    off      原样调用，不干预（对照用）
 
-    [pad] 新 shape (34816, 5120) x=(1, 5120) dim=2     ← 权重和输入都符合预期
-    [pad] gate_up call#1: x=(1, 5120) dtype=torch.bfloat16
-    [pad] 累计命中 500
-
-如果只看到「已挂载」而没有「新 shape」，说明这个 shape 压根没出现过 ——
-真实模型的 gate_up 权重形状和 `(34816, 5120)` 不同。
+现场计时用 `GATEUP_PROBE=1` 打开，默认关闭 —— 它内部有 cuda.synchronize()，
+会打断图执行的流水，压测时不能开。
 
 用法
 ----
-必须在 vLLM 引擎初始化之前 import，见 `scripts/serve_patched.py`。
+必须在 vLLM 引擎初始化之前 import，见 `scripts/serve_patched.py`：
+
+    GATEUP_BACKEND=triton python scripts/serve_patched.py serve ...
 """
 
+import os
 import time
 
 import torch
+
+try:
+    import triton
+    import triton.language as tl
+
+    HAS_TRITON = True
+except ImportError:
+    HAS_TRITON = False
+
 from vllm.model_executor.layers.linear import UnquantizedLinearMethod
 
-# merged gate_up 的权重形状。想扩展到别的层时往这里加，但先确认那一层
-# 的 rocBLAS 也是低效的（down_proj 就不是，它已经 94.9%）。
+# merged gate_up 的权重形状。down_proj（5120×17408）不在列 —— rocBLAS 在那一层
+# 已经 94.9%，自己写反而慢 2.9%。
 TARGET = (34816, 5120)
 
-# 前这么多次调用里记录所有出现过的权重 shape（约 15 个 token），之后零开销
+BACKEND = os.environ.get("GATEUP_BACKEND", "pad").strip().lower()
+# 计时采样默认关闭：它内部有 cuda.synchronize()，会打断图执行的流水。
+# 只在需要现场取数时用 GATEUP_PROBE=1 打开。
+PROBE = os.environ.get("GATEUP_PROBE", "0").strip() == "1"
+
+# gemv_bench 扫出来的最佳配置（gate_up，93.0% of peak）
+BLOCK_N = 64
+BLOCK_K = 512
+NUM_WARPS = 4
+
+# 前这么多次调用记录出现过的权重 shape（约 15 个 token），之后零开销
 PROBE_CALLS = 1000
 
 _orig_apply = UnquantizedLinearMethod.apply
@@ -44,40 +65,99 @@ _stats = {"calls": 0, "hit": 0, "gate_calls": 0, "m_not1": 0}
 _seen = {}
 
 
-def _timing_probe(self, layer, x, bias):
-    """在真实调用现场对比 M=1 与 M=2 的耗时，并打印张量的内存特征。
+# ------------------------------------------------------------------ kernel
+if HAS_TRITON:
 
-    目的：bench 里 M=2 能到 100% of peak，真实链路里却没有收益。
-    怀疑是内存布局差异 —— 打印 stride 和地址对齐就能看出来。
+    @triton.jit
+    def _gemv_sum_kernel(
+        x_ptr, w_ptr, y_ptr,
+        N, K,
+        stride_wn, stride_wk,
+        BLOCK_N: tl.constexpr,
+        BLOCK_K: tl.constexpr,
+    ):
+        """M=1 的 GEMV：每个 program 负责 BLOCK_N 个输出，沿 K 累加。
+
+        M=1 时 tensor core 完全闲置，瓶颈只有权重读取，所以不用 tl.dot，
+        直接把权重读进来乘加，用 tl.sum 做块内归约。
+        """
+        pid = tl.program_id(0)
+        offs_n = pid * BLOCK_N + tl.arange(0, BLOCK_N)
+        mask_n = offs_n < N
+
+        acc = tl.zeros((BLOCK_N,), dtype=tl.float32)
+        for k0 in range(0, K, BLOCK_K):
+            offs_k = k0 + tl.arange(0, BLOCK_K)
+            mask_k = offs_k < K
+            x = tl.load(x_ptr + offs_k, mask=mask_k, other=0.0).to(tl.float32)
+            w = tl.load(
+                w_ptr + offs_n[:, None] * stride_wn + offs_k[None, :] * stride_wk,
+                mask=mask_n[:, None] & mask_k[None, :],
+                other=0.0,
+            ).to(tl.float32)
+            acc += tl.sum(w * x[None, :], axis=1)
+
+        tl.store(y_ptr + offs_n, acc.to(tl.bfloat16), mask=mask_n)
+
+
+def _triton_gemv(x, w):
+    """用自写 kernel 算 x @ w.T，x 为 (1, K)。"""
+    N, K = w.shape
+    x = x.contiguous()
+    y = torch.empty(1, N, dtype=torch.bfloat16, device=x.device)
+    grid = (triton.cdiv(N, BLOCK_N),)
+    _gemv_sum_kernel[grid](
+        x, w, y,
+        N, K,
+        w.stride(0), w.stride(1),
+        BLOCK_N=BLOCK_N,
+        BLOCK_K=BLOCK_K,
+        num_warps=NUM_WARPS,
+    )
+    return y
+
+
+# ------------------------------------------------------------- diagnostics
+def _timing_probe(self, layer, x, bias):
+    """在真实调用现场对比三种实现的耗时。
+
+    bench 里快的，线上未必快（E09 就栽在这里）。所以每次都在真实张量上量。
     """
     try:
-        torch.cuda.synchronize()
-        t0 = time.perf_counter()
-        for _ in range(20):
-            _orig_apply(self, layer, x, bias)
-        torch.cuda.synchronize()
-        t_m1 = (time.perf_counter() - t0) / 20 * 1e3
+        w = layer.weight
+
+        def _time(fn, n=20):
+            fn()
+            torch.cuda.synchronize()
+            t0 = time.perf_counter()
+            for _ in range(n):
+                fn()
+            torch.cuda.synchronize()
+            return (time.perf_counter() - t0) / n * 1e3
+
+        t_base = _time(lambda: _orig_apply(self, layer, x, bias))
 
         x2 = torch.empty(2, x.shape[1], dtype=x.dtype, device=x.device)
         x2[0:1].copy_(x)
         x2[1:].zero_()
-        torch.cuda.synchronize()
-        t0 = time.perf_counter()
-        for _ in range(20):
-            _orig_apply(self, layer, x2, bias)
-        torch.cuda.synchronize()
-        t_m2 = (time.perf_counter() - t0) / 20 * 1e3
+        t_pad = _time(lambda: _orig_apply(self, layer, x2, bias))
 
-        print(
-            f"[pad-timing] M=1 {t_m1:.3f} ms | M=2 {t_m2:.3f} ms | "
+        msg = (
+            f"[probe] M=1 {t_base:.3f} ms | pad2 {t_pad:.3f} ms | "
             f"x={tuple(x.shape)} stride={tuple(x.stride())} "
-            f"align256={x.data_ptr() % 256 == 0} contig={x.is_contiguous()}",
-            flush=True,
+            f"contig={x.is_contiguous()} align256={x.data_ptr() % 256 == 0}"
         )
+
+        if HAS_TRITON:
+            t_tri = _time(lambda: _triton_gemv(x, w))
+            msg += f" | triton {t_tri:.3f} ms"
+
+        print(msg, flush=True)
     except Exception as ex:
-        print(f"[pad-timing] 采样失败: {str(ex)[:100]}", flush=True)
+        print(f"[probe] 采样失败: {str(ex)[:120]}", flush=True)
 
 
+# ------------------------------------------------------------------ patch
 def _patched_apply(self, layer, x, bias=None):
     _stats["calls"] += 1
     w = layer.weight
@@ -88,48 +168,47 @@ def _patched_apply(self, layer, x, bias=None):
         if key not in _seen:
             _seen[key] = 0
             if len(_seen) <= 12:
-                print(
-                    f"[pad] 新 shape {key}  x={tuple(x.shape)} dim={x.dim()}",
-                    flush=True,
-                )
+                print(f"[patch] 新 shape {key}  x={tuple(x.shape)} dim={x.dim()}", flush=True)
         _seen[key] += 1
 
     if w.shape[0] == TARGET[0] and w.shape[1] == TARGET[1]:
         _stats["gate_calls"] += 1
-        n = _stats["gate_calls"]
-        if n <= 5:
+        if _stats["gate_calls"] <= 3:
             print(
-                f"[pad] gate_up call#{n}: x={tuple(x.shape)} dim={x.dim()} "
-                f"dtype={x.dtype}",
+                f"[patch] gate_up call#{_stats['gate_calls']}: x={tuple(x.shape)} "
+                f"dim={x.dim()} dtype={x.dtype} backend={BACKEND}",
                 flush=True,
             )
 
         if x.dim() == 2 and x.shape[0] == 1:
-            x2 = torch.empty(2, x.shape[1], dtype=x.dtype, device=x.device)
-            x2[0:1].copy_(x)
-            x2[1:].zero_()
-            out = _orig_apply(self, layer, x2, bias)
-
             _stats["hit"] += 1
-            if _stats["hit"] % 500 == 0:
-                print(f"[pad] 累计命中 {_stats['hit']}", flush=True)
-            if _stats["hit"] % 2000 == 0:
+            if PROBE and _stats["hit"] % 2000 == 0:
                 _timing_probe(self, layer, x, bias)
-            return out[0:1]
 
-        _stats["m_not1"] += 1
-        if _stats["m_not1"] <= 3:
-            print(
-                f"[pad] gate_up 命中但形状不符: x={tuple(x.shape)} dim={x.dim()}",
-                flush=True,
-            )
+            if BACKEND == "triton" and HAS_TRITON:
+                return _triton_gemv(x, w)
+
+            if BACKEND == "pad":
+                x2 = torch.empty(2, x.shape[1], dtype=x.dtype, device=x.device)
+                x2[0:1].copy_(x)
+                x2[1:].zero_()
+                return _orig_apply(self, layer, x2, bias)[0:1]
+
+        else:
+            _stats["m_not1"] += 1
+            if _stats["m_not1"] <= 3:
+                print(
+                    f"[patch] gate_up 命中但形状不符: x={tuple(x.shape)} dim={x.dim()}",
+                    flush=True,
+                )
 
     return _orig_apply(self, layer, x, bias)
 
 
 UnquantizedLinearMethod.apply = _patched_apply
 print(
-    f"[pad] 已挂载：M=1 且 shape={TARGET} 的 linear 调用会 pad 到 2 行\n"
-    f"[pad] 诊断开启：前 {PROBE_CALLS} 次调用会打印遇到的权重 shape",
+    f"[patch] 已挂载 backend={BACKEND} target={TARGET} "
+    f"triton={'可用' if HAS_TRITON else '不可用'} "
+    f"cfg=BN{BLOCK_N}/BK{BLOCK_K}/w{NUM_WARPS} probe={'on' if PROBE else 'off'}",
     flush=True,
 )
