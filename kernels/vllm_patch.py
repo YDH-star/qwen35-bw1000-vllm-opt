@@ -158,11 +158,29 @@ def _timing_probe(self, layer, x, bias):
 
 
 # ------------------------------------------------------------------ patch
-def _patched_apply(self, layer, x, bias=None):
-    _stats["calls"] += 1
-    w = layer.weight
+def _pad_and_apply(self, layer, x, bias):
+    """把 (1, K) 复制成 (2, K)，算完取第一行。"""
+    x2 = torch.empty(2, x.shape[1], dtype=x.dtype, device=x.device)
+    x2[0:1].copy_(x)
+    x2[1:].zero_()
+    return _orig_apply(self, layer, x2, bias)[0:1]
 
-    # ---- 诊断：前 1000 次调用，记录遇到的所有权重 shape ----
+
+def _patched_apply(self, layer, x, bias=None):
+    w = layer.weight
+    is_target = w.shape[0] == TARGET[0] and w.shape[1] == TARGET[1]
+
+    # ---- 编译 / 图捕获期：极简路径 ----
+    # 这里绝不能出现 print、dict 修改、cuda.synchronize —— Dynamo 在 fullgraph 模式下
+    # 遇到无法追踪的操作会直接抛 Unsupported，整个引擎起不来（12-05 就是这么崩的）。
+    if torch.compiler.is_compiling():
+        if is_target and x.dim() == 2 and x.shape[0] == 1:
+            return _pad_and_apply(self, layer, x, bias)
+        return _orig_apply(self, layer, x, bias)
+
+    # ---- eager 路径：可以诊断 ----
+    _stats["calls"] += 1
+
     if _stats["calls"] <= PROBE_CALLS:
         key = (int(w.shape[0]), int(w.shape[1]))
         if key not in _seen:
@@ -171,7 +189,7 @@ def _patched_apply(self, layer, x, bias=None):
                 print(f"[patch] 新 shape {key}  x={tuple(x.shape)} dim={x.dim()}", flush=True)
         _seen[key] += 1
 
-    if w.shape[0] == TARGET[0] and w.shape[1] == TARGET[1]:
+    if is_target:
         _stats["gate_calls"] += 1
         if _stats["gate_calls"] <= 3:
             print(
@@ -187,13 +205,8 @@ def _patched_apply(self, layer, x, bias=None):
 
             if BACKEND == "triton" and HAS_TRITON:
                 return _triton_gemv(x, w)
-
             if BACKEND == "pad":
-                x2 = torch.empty(2, x.shape[1], dtype=x.dtype, device=x.device)
-                x2[0:1].copy_(x)
-                x2[1:].zero_()
-                return _orig_apply(self, layer, x2, bias)[0:1]
-
+                return _pad_and_apply(self, layer, x, bias)
         else:
             _stats["m_not1"] += 1
             if _stats["m_not1"] <= 3:
