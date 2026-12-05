@@ -16,7 +16,7 @@
 | [E07](#e07--每-token-的-gemv-全景普查) | 12-03 | 需要 shape 才能定位优化目标 | **✅ 完成**，305 次/token、50.04 GiB，MLP 占 66.8% |
 | [E08](#e08--手写-gemv-的可行性standalone-预验证) | 12-03 | 手写 GEMV 能逼近 85% of peak BW | **✅ pad M=2 达 100.1%**，不写 kernel |
 | [E09](#e09--pad-m2-的端到端验证负结果) | 12-03 | pad M=2 能让端到端 +25% | **⚠️ 收益真但被 Python 开销吃掉**，转 E10 |
-| [E10](#e10--图执行下的-pad进行中) | 12-04 | 图执行能兑现 pad 的 13.9 ms | 进行中 |
+| [E10](#e10--图执行下的-pad) | 12-05 | 图执行能兑现 pad 的 13.9 ms | **✅ 采纳**，14.2 → 17.9（+26.3%） |
 
 固定 workload：`bench/bench.py`，三场景（decode_256 / decode_512 / prefill_2k），
 `temperature=0`、`enable_thinking=false`，保证输出长度可复现。
@@ -578,7 +578,7 @@ Python 逐个 launch 的开销，64 层分摊下来每层 0.56 ms。
 
 ---
 
-## E10 · 图执行下的 pad（进行中）
+## E10 · 图执行下的 pad
 
 ### 假设
 
@@ -610,11 +610,79 @@ nohup python scripts/serve_patched.py serve $MODEL_PATH \
 
 ### 结果
 
-待测。
+**走的弯路先说**：前三次尝试都失败，且失败方式各不相同。
+
+| 尝试 | 做法 | 结果 | 原因 |
+|---|---|---|---|
+| B3c | 清了缓存，普通 Python 分支 | 14.13 | `profile_run` 时 `x.shape[0]` 不是 1，分支被固化成 False |
+| B3d | 又清了缓存重跑 | 14.10 | 同上。日志显示 `Compiling model again due to a load failure`，说明上次用的是坏缓存 |
+| **B3e** | **分支藏进 `custom_op`** | **17.86** | ✅ |
+
+**B3e 实测**：
+
+| 场景 | B2（graph） | **B3e（graph + custom_op pad）** | 变化 |
+|---|---|---|---|
+| decode_256 | 18.10 s / 14.14 tok/s | **14.34 s / 17.86 tok/s** | **+26.3%** |
+| decode_512 | 36.03 s / 14.21 tok/s | **28.53 s / 17.94 tok/s** | **+26.2%** |
+| prefill_2k | 4.76 s | **3.84 s** | −19.3% |
+
+| 项 | B2 | B3e |
+|---|---|---|
+| 每 token 耗时 | 70.4 ms | **56.0 ms** |
+| 有效带宽 | 763 GB/s | **959 GB/s** |
+| **带宽利用率** | 61.3% | **77.0%** |
+| 相对 B0（4.8） | 2.96× | **3.72×** |
+
+**预测 13.9 ms，实测省 14.4 ms，误差 3.6%。**
 
 ### 结论
 
-待填。
+**采纳。** 这是本项目收益最大的单项优化（+26.3%），也是唯一一个需要理解编译器行为的优化。
+
+**关键技术点：为什么普通 Python 分支不行，必须用 `custom_op`**
+
+vLLM 的 `compilation_config` 里有：
+
+```python
+'dynamic_shapes_config': {'type': BACKED, 'evaluate_guards': False}
+```
+
+`evaluate_guards=False` 意味着 Dynamo 编译一次之后**不再检查形状假设**。而 AOT compile 发生在
+`profile_run` 里，喂的是 prefill 尺寸的假输入，于是：
+
+```python
+if x.shape[0] == 1:        # 编译期 x.shape[0] 是 2048 → 判成 False
+    return _pad_and_apply(...)   # ← 图里永远录不到这条
+```
+
+之后 decode 真的 M=1 时，因为不评估 guard，也不会重编译。**这个分支只有一个答案，
+而那个答案是编译期给的。**
+
+`torch.library.custom_op` 对 Dynamo 是黑盒：整块作为一个 node 进图，内部的 Python 条件
+在**运行时**求值。CUDA Graph 按 `capture_sizes` 分别捕获，M=1 那一份会录到 pad 路径。
+
+```python
+@custom_op("qwen35::pad_gemv", mutates_args=())
+def _pad_gemv_op(x, w, bias):
+    if x.shape[0] != 1:                     # 运行时求值
+        return F.linear(x, w, bias)
+    x2 = torch.empty(2, x.shape[1], dtype=x.dtype, device=x.device)
+    x2[0:1].copy_(x); x2[1:].zero_()
+    return F.linear(x2, w, bias)[0:1]
+```
+
+**三条踩出来的教训**：
+
+1. **在 `torch.compile` 的模型代码里加 `print` 会直接崩引擎**。vLLM 用 fullgraph 模式，
+   遇到无法追踪的 builtin 抛 `Unsupported`，不是回退 eager。症状是权重加载完（8.5 分钟）
+   后立刻失败，报错信息里只有一行 `EngineCore failed to start`，真因在日志更上面。
+2. **`~/.cache/vllm/torch_compile_cache/torch_aot_compile/` 会残留半成品**。崩溃前写下的
+   不完整缓存会在下次启动被加载，表现为"图捕获显示 4/4 成功，但行为是旧的"——**不报错，
+   比崩溃难查得多**。改了 `apply` 层代码必须 `rm -rf ~/.cache/vllm`。
+3. **依赖输入 shape 的 Python 逻辑进不了图**，必须走 `custom_op`。
+
+**剩余空间**：77.0% → 85% 还差 8 个点，对应 56.0 → 50.7 ms/token，即 19.7 tok/s。
+下一刀是逐元素算子（E06 里占 30%，插桩放大后真实 15~20%）。
 
 ---
 

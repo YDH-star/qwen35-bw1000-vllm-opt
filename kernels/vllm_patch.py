@@ -41,7 +41,39 @@ try:
 except ImportError:
     HAS_TRITON = False
 
+from typing import Optional
+
+from torch.library import custom_op
+
 from vllm.model_executor.layers.linear import UnquantizedLinearMethod
+
+
+# ------------------------------------------------------------------ custom op
+# 为什么必须是 custom_op（而不是普通 Python 函数）：
+# vLLM 的 compilation_config 里有 `dynamic_shapes_config.evaluate_guards=False`，
+# 意味着 Dynamo 编译一次后不再检查 shape 假设。普通 Python 分支
+# `if x.shape[0] == 1` 会在编译期被固化成常量 —— 而编译期喂的是 prefill 尺寸的
+# 假输入，于是永远判成 False，之后 decode 真的 M=1 也不重编译（12-05 实测）。
+#
+# custom_op 对 Dynamo 是黑盒：整块作为一个 node 进图，内部 Python 在运行时求值。
+# CUDA Graph 按 capture_sizes 分别捕获，M=1 那一份会录到 pad 路径。
+@custom_op("qwen35::pad_gemv", mutates_args=())
+def _pad_gemv_op(
+    x: torch.Tensor, w: torch.Tensor, bias: Optional[torch.Tensor]
+) -> torch.Tensor:
+    if x.shape[0] != 1:
+        # prefill / 多并发：本来就走快路径，不干预
+        return torch.nn.functional.linear(x, w, bias)
+    x2 = torch.empty(2, x.shape[1], dtype=x.dtype, device=x.device)
+    x2[0:1].copy_(x)
+    x2[1:].zero_()
+    return torch.nn.functional.linear(x2, w, bias)[0:1]
+
+
+@_pad_gemv_op.register_fake
+def _pad_gemv_fake(x, w, bias):
+    return x.new_empty((x.shape[0], w.shape[0]))
+
 
 # merged gate_up 的权重形状。down_proj（5120×17408）不在列 —— rocBLAS 在那一层
 # 已经 94.9%，自己写反而慢 2.9%。
@@ -174,8 +206,9 @@ def _patched_apply(self, layer, x, bias=None):
     # 这里绝不能出现 print、dict 修改、cuda.synchronize —— Dynamo 在 fullgraph 模式下
     # 遇到无法追踪的操作会直接抛 Unsupported，整个引擎起不来（12-05 就是这么崩的）。
     if torch.compiler.is_compiling():
-        if is_target and x.dim() == 2 and x.shape[0] == 1:
-            return _pad_and_apply(self, layer, x, bias)
+        # 只判断权重 shape（静态，编译期可折叠），不判断输入 shape
+        if is_target:
+            return torch.ops.qwen35.pad_gemv(x, w, bias)
         return _orig_apply(self, layer, x, bias)
 
     # ---- eager 路径：可以诊断 ----

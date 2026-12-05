@@ -97,7 +97,8 @@ hy-smi --showclocks
 |---|---|---|---|---|
 | — | Baseline（`Perf=manual` + eager） | 4.8 | 20.8% | 1.00× |
 | 1 | `hy-smi --setperflevel high` | **9.4** | **40.9%** | **1.96×** |
-| 2 | 去 eager + CUDA Graph | **14.2** | **61.6%** | **2.96×** |
+| 2 | 去 eager + CUDA Graph | 14.2 | 61.3% | 2.96× |
+| 3 | `gate_up` custom op pad | **17.9** | **77.0%** | **3.72×** |
 
 ### 3.2 第一档：频率策略（已采纳）
 
@@ -160,6 +161,49 @@ launch 都由 Python 逐个发出，累计约 36 ms；图执行把这批 kernel 
 
 ---
 
+### 3.4 第三档：gate_up 的 custom op pad（已采纳）
+
+**改动**：`gate_up`（34816×5120，占 44.5% 权重字节）在 M=1 时把输入复制成 2 行，
+让 rocBLAS 从专用 GEMV 分支切回 GEMM 分支，算完丢掉第二行。
+
+```python
+@custom_op("qwen35::pad_gemv", mutates_args=())
+def _pad_gemv_op(x, w, bias):
+    if x.shape[0] != 1:
+        return F.linear(x, w, bias)
+    x2 = torch.empty(2, x.shape[1], dtype=x.dtype, device=x.device)
+    x2[0:1].copy_(x); x2[1:].zero_()
+    return F.linear(x2, w, bias)[0:1]
+```
+
+**数据**：
+
+| 场景 | B2（graph） | **B3e（graph + pad）** | 变化 |
+|---|---|---|---|
+| decode_256 | 18.10 s / 14.14 tok/s | **14.34 s / 17.86 tok/s** | +26.3% |
+| decode_512 | 36.03 s / 14.21 tok/s | **28.53 s / 17.94 tok/s** | +26.2% |
+| prefill_2k | 4.76 s | **3.84 s** | −19.3% |
+
+| 项 | B2 | B3e |
+|---|---|---|
+| 每 token 耗时 | 70.4 ms | **56.0 ms** |
+| 有效带宽 | 763 GB/s | **959 GB/s** |
+| 带宽利用率 | 61.3% | **77.0%** |
+
+**机制**：单次 `gate_up` 从 0.510 ms 降到 0.286 ms（56.1% → 100.1% of peak），
+64 层累计省 14.4 ms/token。预测值 13.9 ms，误差 3.6%。
+
+**为什么必须用 `custom_op`**：vLLM 的 `compilation_config` 含
+`dynamic_shapes_config.evaluate_guards=False`，Dynamo 编译一次后不再检查形状假设。
+AOT compile 发生在 `profile_run` 里、喂的是 prefill 尺寸的假输入，普通 Python 分支
+`if x.shape[0] == 1` 会在编译期被判成 False 并永久固化。`custom_op` 是黑盒，
+内部条件在运行时求值；CUDA Graph 按 `capture_sizes` 分别捕获，M=1 那份自然录到 pad 路径。
+
+**剩余差距**：56.0 ms vs 理论下限 43.3 ms，还有约 12.7 ms，对应带宽利用率 85% → 19.7 tok/s。
+主要落在逐元素算子上（E06 的 30%，插桩放大后真实 15~20%）。
+
+---
+
 ## 4. 瓶颈分析
 
 ### 4.1 Roofline 定位
@@ -177,7 +221,7 @@ launch 都由 Python 逐个发出，累计约 36 ms；图执行把这批 kernel 
 
 ### 4.2 当前差距的构成
 
-当前 70.4 ms/token，理想值 54 GB ÷ 1246 GB/s = 43.3 ms/token。
+当前 56.0 ms/token，理想值 53.7 GB ÷ 1246 GB/s = 43.1 ms/token。
 
 差距 ≈ 27 ms，可能来源（按怀疑强度排序）：
 
@@ -243,6 +287,7 @@ decode 时 M=1，却使用 32×16 及以上的 tile —— 行方向利用率只
 |---|---|
 | 频率策略（`hy-smi --setperflevel high`） | 4.8 → 9.4 tok/s（1.96×） |
 | 去 eager + CUDA Graph | 9.4 → 14.2 tok/s（1.51×） |
+| `gate_up` custom op pad | 14.2 → 17.9 tok/s（1.26×），带宽 61.3% → 77.0% |
 | 实测峰值带宽，修正 % of peak 口径 | 1246 GB/s（标称的 77.9%） |
 | 线性注意力实现（48 层） | 已排除：仅占 3%，不值得投入 |
 
@@ -250,7 +295,7 @@ decode 时 M=1，却使用 32×16 及以上的 tile —— 行方向利用率只
 
 | 优先 | 项 | 预期收益 | 依据 |
 |---|---|---|---|
-| **P0** | 手写 split-K GEMV（打 `32×16×4` 那 14.7%） | 单算子 ≥85% of peak BW | E06 |
+| **P0** | 逐元素算子融合 | 30% 占比（打折后 15–20%）里省一半 | E06 |
 | P1 | 逐元素算子融合 | 30% 占比（打折后 15–20%）里省一半 | E06 |
 | P1 | attention 后端（16 层） | < 5%（层数少，上限低） | 推算 |
 | P2 | 投机解码（`Qwen3_5MTP`） | 30–80%（带宽受限场景收益大） | registry 已确认可用 |

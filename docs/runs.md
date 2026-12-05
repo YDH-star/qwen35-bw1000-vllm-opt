@@ -13,6 +13,10 @@
 | R3 | 12-03 20:01 | graph + patch | 13.2 s | < 1 s | 29,792 | **否** | 编译缓存命中，跑的是旧图 |
 | R4 | 12-03 20:20 | eager + patch | 189 s | — | 29,792 | **是** | patch 首次真正执行 |
 | R5 | 12-04 22:09 | eager + pad + 计时探针 | 1312 s | — | 29,792 | **是** | 现场取 M=1/M=2 真实耗时 |
+| R6 | 12-05 21:14 | graph + pad（旧 patch） | 512 s | 4/4 | 29,792 | **否** | 崩在 Dynamo `print` Unsupported |
+| R7 | 12-05 21:43 | graph + pad（去掉 print） | 72 s | 4/4 | 29,792 | 未知 | 加载了崩溃前的半成品缓存 |
+| R8 | 12-05 22:14 | graph + pad（重编） | 72 s | 4/4 | 29,792 | 未知 | 缓存加载失败→重编，仍 14.1 |
+| R9 | 12-05 22:50 | graph + custom_op | 约 75 s | 4/4 | 29,792 | **是** | **17.86 tok/s** |
 
 ## 压测结果
 
@@ -23,6 +27,9 @@
 | B2 | R2 | 14.14 | 14.21 | 13.44 | 图执行，带宽利用率 61.6% |
 | B3a | R4 | 9.08 | 9.16 | 8.87 | eager + pad，**无提升**（对照 B1 的 9.4） |
 | B3b | R5 | 8.84 | 9.05 | 8.92 | 复现 B3a，确认 eager 下 pad 无收益 |
+| B3c | R7 | 14.13 | 14.19 | 13.43 | graph + pad，**等于没做**（坏缓存） |
+| B3d | R8 | 14.10 | 14.17 | 13.52 | 重编后仍 14.1，Python 分支被固化 |
+| **B3e** | R9 | **17.86** | **17.94** | **16.67** | **custom_op 生效，+26.3%** |
 | B3b | R5（eager+诊断） | 8.84 | 9.05 | 8.92 | 复现 B3a，确认 pad 无收益 |
 
 ## 关键日志证据
@@ -97,6 +104,35 @@ M=2 直接跑到理论下限（0.286 ms）。之前"内存布局导致库不买�
 `vllm_hcu` 的 `ModelWeightParameter` 在构造时会调 `get_tensor_model_parallel_rank()`，
 即使 `disable_tp=True` 也绕不过去。所以在离线脚本里手工构造 vLLM 的 linear 层不可行，
 要么初始化分布式环境，要么改成直接看源码。
+
+### 为什么普通 Python 分支在图中不生效（12-05）
+
+vLLM 的 `compilation_config` 里：
+
+```python
+'dynamic_shapes_config': {'type': BACKED, 'evaluate_guards': False}
+```
+
+`evaluate_guards=False` = Dynamo 编译一次后不再检查形状假设。AOT compile 发生在
+`profile_run` 里，喂的是 prefill 尺寸的假输入，所以：
+
+```python
+if x.shape[0] == 1:   # 编译期 2048 → False，永久固化
+```
+
+之后 decode 真的 M=1 也不重编译。三次尝试的对比：
+
+| 尝试 | 写法 | 结果 |
+|---|---|---|
+| B3c/B3d | 普通 Python 分支 | 14.1（分支被固化） |
+| B3e | `torch.library.custom_op` | **17.86**（运行时求值） |
+
+**同时踩到的两个坑**：
+
+1. 编译路径里的 `print` 会让 Dynamo 抛 `Unsupported`，引擎直接起不来（R6）
+2. `torch_aot_compile/` 里的半成品缓存会被下次启动加载，表现为"图捕获成功但行为是旧的"（R7）
+
+**操作规范**：改了 `apply` 层代码，必须 `rm -rf ~/.cache/vllm`。
 
 ## 指标口径
 

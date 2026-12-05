@@ -19,14 +19,16 @@
 
 | 指标 | Baseline | 当前 | 天花板 |
 |---|---|---|---|
-| **decode 吞吐** | 4.8 tok/s | **14.2 tok/s** | 23.1 tok/s |
-| 256 token 端到端耗时 | 53.24 s | **18.10 s** | — |
-| **带宽利用率** | 20.8% | **61.6%** | 100% |
+| **decode 吞吐** | 4.8 tok/s | **17.9 tok/s** | 23.1 tok/s |
+| 256 token 端到端耗时 | 53.24 s | **14.34 s** | — |
+| **带宽利用率** | 20.8% | **77.0%** | 100% |
 | KV cache 容量（实测） | 29,792 token | 同左 | — |
-| 权重加载 | 988 s | 同左 | — |
+| 权重加载 | 988 s（冷）/ 72 s（热） | 同左 | — |
 
-**当前配置**：`hy-smi --setperflevel high` + 去掉 `--enforce-eager` 开 CUDA Graph + TP=1。
-相对 baseline 提升 2.96×，其中 1.96× 来自一条 `hy-smi` 命令，1.51× 来自改启动参数，都没有动模型代码。
+**当前配置**：`hy-smi --setperflevel high` + CUDA Graph + `gate_up` 走 custom op 做 pad + TP=1。
+
+相对 baseline 提升 3.72×，分三档：1.96× 来自一条 `hy-smi` 命令，1.51× 来自开图，
+1.26× 来自 `gate_up` 那一层的 custom op。前两档没有动模型代码，第三档只动了一个算子。
 
 > **指标口径声明**
 >
@@ -143,9 +145,9 @@
 
 ---
 
-## 没写 kernel，用了一行 pad
+## 一个算子拿到 1.26×：从 14.2 到 17.9
 
-`gate_up` 占 44.5% 的权重字节，按计划应该写一个 GEMV kernel 替换 rocBLAS。
+`gate_up`（34816×5120）占 44.5% 的权重字节，按计划应该写一个 GEMV kernel 替换 rocBLAS。
 先测 baseline，结果和预期相反：
 
 ![GEMV 带宽对比](docs/images/gemv_bandwidth.svg)
@@ -158,12 +160,38 @@
 | 理论下限 | 0.286 ms | 1246 GB/s | 100% |
 
 **rocBLAS 在 M=1 时走一条专门的 GEMV 分支，带宽只有一半；M=2 就切回 GEMM 分支，
-直接拉满。** 把输入复制成 2 行喂进去、算完丢掉第二行，就绕开了那条慢路径。
+直接拉满。** 把输入复制成 2 行喂进去、算完丢掉第二行，就绕开了那条慢路径 ——
+比手写 kernel 还快 7%。代价是多算一行（算力本来闲置），收益是访存效率翻一倍。
 
-0.286 ms 正好等于理论下限 —— 这一层已经没有优化空间了。手写实现（93.0%）
-反而落后 7%，因为瓶颈不是 kernel 写法，而是库选错了 kernel。
+0.286 ms 正好等于理论下限，这一层没有进一步空间。
 
-代价是每次多算一行的结果（算力本来闲置），收益是访存效率翻一倍。
+### 但真正接进去花了四次尝试
+
+| 尝试 | 做法 | 结果 |
+|---|---|---|
+| 1 | eager 下 pad | 9.08 vs 9.4，**更慢**。pad 的 Python 开销 20.9 ms/token，吃掉了 13.9 ms 收益 |
+| 2 | 图执行 + 普通 Python 分支 | 14.13，**等于没做** |
+| 3 | 清编译缓存重跑 | 14.10，**还是没做** |
+| 4 | **分支藏进 `torch.library.custom_op`** | **17.86** ✅ |
+
+第 2、3 次失败的原因值得记：vLLM 的 `compilation_config` 里有 `evaluate_guards: False`，
+Dynamo 编译一次后**不再检查形状假设**。而 AOT compile 发生在 `profile_run` 里，
+喂的是 prefill 尺寸的假输入，于是 `if x.shape[0] == 1` 在编译期被判成 False，
+图里永远录不到 pad 路径；之后 decode 真的 M=1 也不会重编译。
+
+`custom_op` 对 Dynamo 是黑盒 —— 整块进图，内部条件在**运行时**求值。
+CUDA Graph 按 `capture_sizes` 分别捕获，M=1 那一份自然录到 pad 路径。
+
+### 三个踩出来的坑
+
+1. **在编译路径里 `print` 会直接崩引擎**。vLLM 用 fullgraph，遇到无法追踪的 builtin 抛
+   `Unsupported`。症状是权重加载完（8.5 分钟）后立刻失败，报错只有一行
+   `EngineCore failed to start`，真因在日志更上面。
+2. **`torch_aot_compile/` 会残留半成品缓存**。崩溃前写下的不完整产物会在下次启动被加载，
+   表现为"图捕获 4/4 成功但行为是旧的"——不报错，比崩溃难查。
+   改了 `apply` 层代码必须 `rm -rf ~/.cache/vllm`。
+3. **eager 下评估 kernel 优化，结论可能是反的**。eager 的瓶颈在 Python，而收益在 kernel。
+   第 1 次尝试就是这么被误判成"pad 无效"的，直到现场计时量出 M=1 0.502 / M=2 0.285 才翻案。
 
 > 另一个 `down_proj`（22.3%）没有动：rocBLAS 已经是 94.9%，手写反而慢 2.9%。
 > 两个层看起来都是"大 GEMV"，实际一个能打一个不能打，只有实测才知道。
@@ -394,7 +422,7 @@ PyTorch 2.10.x →  torch 2.10.0+das...           →  只能装 *.torch2100
 - [x] 开 CUDA Graph + torch.compile（1.51×，带宽利用率 40.9% → 61.6%）
 - [x] 抓 decode 算子分布，收敛优化靶子（GEMM 65% / 逐元素 30% / 线性注意力 3%）
 - [x] 定位 GEMV 瓶颈：rocBLAS 在 M=1 只跑到 56%，pad 到 M=2 后 100%
-- [ ] 把 pad 接进 vLLM，端到端验证（预期 70.4 → 55 ms/token）
+- [x] `gate_up` 用 custom op 接入 pad：14.2 → 17.9（+26.3%），带宽 61.3% → 77.0%
 - [ ] 逐元素算子融合（30%，插桩放大后真实约 15–20%）
 - [ ] attention 后端对比（仅 16 层，上限 < 5%）
 - [ ] 投机解码（registry 中已确认有 `Qwen3_5MTP`）
