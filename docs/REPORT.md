@@ -133,9 +133,9 @@ copy 双向 1346 GB/s，达成标称值的 84.1%；read 单向只有 1246，
 
 | 并行度 | 每卡需读权重 | 理论 decode 上限 |
 |---|---|---|
-| TP=1 | 54 GB | 23.1 tok/s |
-| TP=2 | 27 GB | 59.3 tok/s |
-| TP=4 | 13.5 GB | 118.5 tok/s |
+| TP=1 | 54 GB | **24.9 tok/s** |
+| TP=2 | 27 GB | 49.9 tok/s |
+| TP=4 | 13.5 GB | 99.7 tok/s |
 
 TP 之所以能近乎线性提速，是因为**每卡只需读自己那份权重**，
 而通信开销很小：每层 2 次 allreduce、每次 10 KB，64 层合计约 2 MB/token，
@@ -339,7 +339,7 @@ hipprof --hip-trace --stats -o logs/hipprof/hipprof \
 ### 7.2 尚未完成
 
 1. 算子级后端对比：GEMM 后端、16 层全注意力的 attention 后端（计划）
-2. 手写 split-K GEMV：靶子是占 14.7% 的 `32×16×4`，先摸清真实 `(M, N, K)`（进行中）
+2. 手写 GEMV：Triton 版做到 93.0% of peak，但 pad 方案更快（100.1%），最终未采用（见 E05）
 3. 逐元素算子融合：占 30%（插桩放大后真实约 15–20%），需先拆清 `vectorized_elementwise`（计划）
 4. 投机解码：`Qwen3_5MTP` 已在 registry 中确认可用（计划）
 5. KV cache 容量定位：实测 2.98 万 token，比显存账少约 6.7 GiB（计划）
