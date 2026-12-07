@@ -168,7 +168,7 @@ PCIe 4.0 x16 下约 61 µs —— 相对 8.4 ms 的计算时间仅 **0.7%**。
 |---|---|---|
 | `--tensor-parallel-size` | 1 | 单卡 |
 | `--dtype` | bfloat16 | 全量权重，不量化 |
-| `--max-model-len` | 16384 | KV 实测仅 2.98 万 token，先保守 |
+| `--max-model-len` | 16384 | KV 实测 2.19 万 token（三层 pad 后），先保守 |
 | `--gpu-memory-utilization` | 0.92 | 权重 50.3 GiB，留 8.5 GiB 给 KV 与激活 |
 | `--max-num-seqs` | 8 | 8 × 16K = 12.8 万 token，接近 KV 上限 |
 | `--limit-mm-per-prompt` | `{"image":0,"video":0}` | 纯文本用途，见 §6.1 |
@@ -342,7 +342,8 @@ hipprof --hip-trace --stats -o logs/hipprof/hipprof \
 2. 手写 GEMV：Triton 版做到 93.0% of peak，但 pad 方案更快（100.1%），最终未采用（见 E05）
 3. 逐元素算子融合：占 30%（插桩放大后真实约 15–20%），需先拆清 `vectorized_elementwise`（计划）
 4. 投机解码：`Qwen3_5MTP` 已在 registry 中确认可用（计划）
-5. KV cache 容量定位：实测 2.98 万 token，比显存账少约 6.7 GiB（计划）
+5. KV cache 容量：三层 pad 后 2.19 万 token（比优化前少 26%），
+   原因是三个目标层的静态 buffer 被 graph pool 留住，待量化
 
 ### 7.3 方法论小结
 
