@@ -39,9 +39,15 @@ except ImportError:
 
 PEAK_GBS = 1246.0
 
+# E07 普查出的全部 M=1 GEMM。gate_up 已经优化完（100%），down 已 94.9%，
+# 剩下四个是今天要探的：它们和 gate_up 一样都是 M=1，可能也踩着同一条慢分支。
 SHAPES = {
-    "gate_up": (34816, 5120),
-    "down": (5120, 17408),
+    "gate_up": (34816, 5120),    # 44.5% 字节，已优化到 100%
+    "down": (5120, 17408),       # 22.3%，rocBLAS 94.9%
+    "in_proj": (16384, 5120),    # 15.7%，线性注意力 q+k+v+z
+    "o_proj": (5120, 6144),      #  7.9%，输出投影
+    "lm_head": (248320, 5120),   #  5.0%，词表 248320
+    "qkv": (14336, 5120),        #  4.6%，全注意力（q 带 gate）
 }
 
 
@@ -171,6 +177,8 @@ def main():
     ap.add_argument("--shape", default="all", choices=["all", *SHAPES])
     ap.add_argument("--iters", type=int, default=50)
     ap.add_argument("--scan-m", action="store_true", help="额外跑 rocBLAS 的 M 扫描")
+    ap.add_argument("--quick", action="store_true",
+                    help="只测 rocBLAS 的 M=1/2/4，跳过 Triton 扫描（几秒出结果）")
     args = ap.parse_args()
 
     if not torch.cuda.is_available():
@@ -187,6 +195,25 @@ def main():
         W = (torch.randn(N, K, dtype=torch.bfloat16, device="cuda") * 0.05)
         x = torch.randn(1, K, dtype=torch.bfloat16, device="cuda")
         bytes_read = N * K * 2
+
+        if args.quick:
+            # 只关心一件事：pad 到 M=2 能不能把带宽拉起来
+            print(f"{'M':>4}{'耗时(ms)':>12}{'带宽(GB/s)':>14}{'% of peak':>12}")
+            print('-' * 44)
+            res = {}
+            for M in (1, 2, 4):
+                xq = torch.randn(M, K, dtype=torch.bfloat16, device="cuda")
+                tt = bench(lambda: torch.nn.functional.linear(xq, W), args.iters)
+                gbs = bytes_read / (tt / 1e3) / 1e9
+                res[M] = gbs
+                print(f"{M:>4}{tt:>12.3f}{gbs:>14.0f}{gbs / PEAK_GBS * 100:>11.1f}%")
+                del xq
+            print(f"\n判定: M=1 {res[1]:.0f} GB/s -> M=2 {res[2]:.0f} GB/s，"
+                  f"{'值得 pad' if res[2] / res[1] > 1.3 else '不值得'}"
+                  f"（{res[2] / res[1]:.2f}x）\n")
+            del W
+            torch.cuda.empty_cache()
+            continue
 
         ref = torch.nn.functional.linear(x, W)
         y_buf = torch.empty(1, N, dtype=torch.bfloat16, device="cuda")

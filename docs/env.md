@@ -177,9 +177,11 @@ ps -ef | grep -iE "vllm|enginecore" | grep -v grep | awk '{print $2}' | xargs -r
 
 ### 7.9 实测带宽只有标称的 78%
 
-`tools/check_env.py` 实测：copy 双向 1346 GB/s、read 单向 **1246 GB/s**（标称 1600）。
+`tools/check_env.py` 实测：copy 双向 **1346 GB/s**、read 单向 1246 GB/s（标称 1600）。
 
-**所有 % of peak 必须用 1246 做分母。** 用标称 1600 会把 decode 天花板算成 29.6 tok/s，
+**所有 % of peak 必须用 1346（copy 双向）做分母。** read 单向 1246 偏低，因为 `torch.sum`
+的归约开销拖了后腿 —— 佐证是 `lm_head` 的 GEMM 实测跑到 1339 GB/s，远超 1246。
+用标称 1600 会把 decode 天花板算成 29.6 tok/s，
 实际只有 **23.1**，差 28% —— 所有百分比会系统性虚低，得出"还有 3 倍空间"的错误结论。
 
 ### 7.10 DCU 上 torch.profiler 抓不到 kernel，用 hipprof

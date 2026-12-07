@@ -75,9 +75,21 @@ def _pad_gemv_fake(x, w, bias):
     return x.new_empty((x.shape[0], w.shape[0]))
 
 
-# merged gate_up 的权重形状。down_proj（5120×17408）不在列 —— rocBLAS 在那一层
-# 已经 94.9%，自己写反而慢 2.9%。
-TARGET = (34816, 5120)
+# 需要 pad 的层。判定依据：M=1 与 M=2 的带宽差 > 1.5 倍（gemv_bench --quick 实测）
+#
+#   gate_up  34816x5120   57.5% -> 104.4%  (1.82x)  44.5% 字节
+#   in_proj  16384x5120   56.3% -> 100.7%  (1.79x)  15.7%
+#   qkv      14336x5120   50.4% -> 100.6%  (2.00x)   4.6%
+#
+# 不在列的：
+#   down     5120x17408   95.0% -> 95.7%   本来就是快路径
+#   o_proj   5120x6144    99.4% -> 99.3%   同上
+#   lm_head  248320x5120 107.5% -> 107.2%  已经超过实测峰值
+TARGETS = (
+    (34816, 5120),   # gate_up
+    (16384, 5120),   # in_proj（线性注意力 q+k+v+z）
+    (14336, 5120),   # qkv（全注意力，q 带 gate）
+)
 
 BACKEND = os.environ.get("GATEUP_BACKEND", "pad").strip().lower()
 # 计时采样默认关闭：它内部有 cuda.synchronize()，会打断图执行的流水。
@@ -200,7 +212,13 @@ def _pad_and_apply(self, layer, x, bias):
 
 def _patched_apply(self, layer, x, bias=None):
     w = layer.weight
-    is_target = w.shape[0] == TARGET[0] and w.shape[1] == TARGET[1]
+    # 用显式 or 而不是 `(shape) in TARGETS`：后者要构造 tuple 再查表，
+    # 在 Dynamo 里未必能 fold 成静态常量。
+    is_target = (
+        (w.shape[0] == 34816 and w.shape[1] == 5120)
+        or (w.shape[0] == 16384 and w.shape[1] == 5120)
+        or (w.shape[0] == 14336 and w.shape[1] == 5120)
+    )
 
     # ---- 编译 / 图捕获期：极简路径 ----
     # 这里绝不能出现 print、dict 修改、cuda.synchronize —— Dynamo 在 fullgraph 模式下
@@ -253,7 +271,7 @@ def _patched_apply(self, layer, x, bias=None):
 
 UnquantizedLinearMethod.apply = _patched_apply
 print(
-    f"[patch] 已挂载 backend={BACKEND} target={TARGET} "
+    f"[patch] 已挂载 backend={BACKEND} targets={len(TARGETS)}层 "
     f"triton={'可用' if HAS_TRITON else '不可用'} "
     f"cfg=BN{BLOCK_N}/BK{BLOCK_K}/w{NUM_WARPS} probe={'on' if PROBE else 'off'}",
     flush=True,

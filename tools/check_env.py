@@ -70,12 +70,14 @@ def bench_bandwidth():
     torch.cuda.synchronize()
     read_gbs = n_bytes * iters / (time.perf_counter() - t0) / 1e9
 
-    print(f"copy 双向带宽 : {copy_gbs:.1f} GB/s")
-    print(f"read 单向带宽 : {read_gbs:.1f} GB/s")
+    print(f"copy 双向带宽 : {copy_gbs:.1f} GB/s   ← % of peak 的分母")
+    print(f"read 单向带宽 : {read_gbs:.1f} GB/s   （sum 归约有开销，偏低，仅供参考）")
     print("理论值 BW1000 : 1600 GB/s (HBM2E 1.6 TB/s)")
-    print(f"read 达成率   : {read_gbs / 1600 * 100:.1f}%")
-    print("\n> 后续计算 % of peak 请用【read 单向带宽】做分母，不要用 1600")
-    return read_gbs
+    print(f"copy 达成率   : {copy_gbs / 1600 * 100:.1f}%")
+    print("\n> % of peak 用【copy 双向带宽】做分母，不要用 1600，也不要用 read 单向。")
+    print("> 依据：真实 GEMM 能跑到 1339 GB/s（lm_head 实测），read bench 的 1246 是")
+    print("> torch.sum 的归约开销造成的低估。2026-12-07 修正，此前用 1246 导致百分比虚高约 8%。")
+    return copy_gbs
 
 
 def check_ops():
