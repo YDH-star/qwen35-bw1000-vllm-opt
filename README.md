@@ -38,6 +38,8 @@
 
 前两档没动模型代码，后两档共动了三个 GEMM 层。
 
+![decode 吞吐的四个台阶](docs/images/throughput_progression.svg)
+
 > **指标口径声明**
 >
 > 1. `tok/s` = `completion_tokens ÷ 端到端耗时`，**含 prefill**，非纯 decode 速率。
