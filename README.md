@@ -288,7 +288,7 @@ bash scripts/serve.sh status         # 进程 + 显存
 | 参数 | 值 | 依据 |
 |---|---|---|
 | `--tensor-parallel-size` | 1 | 单卡 |
-| `--max-model-len` | 16384 | KV 实测仅 2.98 万 token |
+| `--max-model-len` | 16384 | KV 实测 2.19 万 token（三层 pad 后） |
 | `--gpu-memory-utilization` | 0.92 | 权重 50.3 GiB，留 8.5 GiB |
 | `--limit-mm-per-prompt` | `{"image":0,"video":0}` | 纯文本用途，见「已知问题 1」 |
 
